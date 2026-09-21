@@ -82,3 +82,26 @@ def test_retry_files_does_not_list_responses(settings, patched_client):
     call_command('sync_responses', retry_files=True)
 
     assert patched_client.listed == []
+
+
+@pytest.mark.django_db
+def test_mixed_valid_and_invalid_form_ids_are_rejected(settings, patched_client):
+    settings.GOOGLE_FORMS = dict(FORMS, **{
+        'form-kyc': {'kind': 'kyc', 'map': {'q-name': 'applicant_name'}}})
+
+    with pytest.raises(CommandError):
+        call_command('sync_responses', form=['form-new', 'form-nope', 'form-kyc'])
+
+    # Verify no responses were synced
+    assert patched_client.listed == []
+    assert Registration.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_malformed_since_raises_command_error(settings, patched_client):
+    settings.GOOGLE_FORMS = FORMS
+
+    with pytest.raises(CommandError) as exc_info:
+        call_command('sync_responses', since='not-a-date')
+
+    assert 'Invalid --since value' in str(exc_info.value)

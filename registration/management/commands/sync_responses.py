@@ -24,22 +24,28 @@ class Command(BaseCommand):
                                  'downloads that failed earlier.')
 
     def handle(self, *args, **options):
+        # Validate arguments FIRST, before building client
+        form_ids = options['form']
+        if form_ids:
+            unknown = [f for f in form_ids if f not in settings.GOOGLE_FORMS]
+            if unknown:
+                raise CommandError('Not a configured form ID: %s' % ', '.join(unknown))
+
+        since = None
+        if options['since']:
+            try:
+                since = datetime.datetime.fromisoformat(
+                    options['since'].replace('Z', '+00:00'))
+            except ValueError:
+                raise CommandError('Invalid --since value %r; expected an RFC 3339 timestamp '
+                                   'such as 2026-09-01T00:00:00Z' % options['since'])
+
+        # Build client after validation
         client = build_client()
 
         if options['retry_files']:
             results = [retry_proof_files(client)]
         else:
-            form_ids = options['form']
-            if form_ids:
-                unknown = [f for f in form_ids if f not in settings.GOOGLE_FORMS]
-                if unknown:
-                    raise CommandError('Not a configured form ID: %s' % ', '.join(unknown))
-
-            since = None
-            if options['since']:
-                since = datetime.datetime.fromisoformat(
-                    options['since'].replace('Z', '+00:00'))
-
             results = sync_all(client, form_ids=form_ids, since=since, full=options['full'])
 
         for result in results:
