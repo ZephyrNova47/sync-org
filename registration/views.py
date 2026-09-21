@@ -5,15 +5,27 @@ only way to read one. A UUID filename is obscurity, not access control, which
 is why the check here is a staff session rather than an unguessable URL.
 """
 
-import mimetypes
 import os
 
 from django.contrib.admin.views.decorators import staff_member_required
 from django.conf import settings
+from django.core.exceptions import SuspiciousFileOperation
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
+from django.utils.text import get_valid_filename
 
 from registration.models import Registration
+
+# The only types we will render inline. Anything else is served as an opaque
+# download: the filename comes from the applicant, and an HTML or SVG file
+# rendered inline would execute in the reviewer's authenticated session.
+INLINE_CONTENT_TYPES = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.pdf': 'application/pdf',
+}
 
 
 @staff_member_required
@@ -32,11 +44,25 @@ def proof_file(request, pk, index):
 
     root = os.path.realpath(os.path.join(settings.MEDIA_ROOT, settings.PROOF_DIR))
     absolute = os.path.realpath(os.path.join(settings.MEDIA_ROOT, relative))
-    if not absolute.startswith(root + os.sep) or not os.path.exists(absolute):
+    if not absolute.startswith(root + os.sep) or not os.path.isfile(absolute):
         raise Http404('No such proof file.')
 
-    content_type, _encoding = mimetypes.guess_type(entry.get('name', absolute))
-    response = FileResponse(open(absolute, 'rb'),
-                            content_type=content_type or 'application/octet-stream')
-    response['Content-Disposition'] = 'inline; filename="%s"' % entry.get('name', 'proof')
+    # Determine content type from the STORED path, not the untrusted filename.
+    # Only inline types in the allowlist; everything else forces download.
+    _root, ext = os.path.splitext(absolute)
+    content_type = INLINE_CONTENT_TYPES.get(ext.lower())
+    if content_type:
+        disposition = 'inline'
+    else:
+        content_type = 'application/octet-stream'
+        disposition = 'attachment'
+
+    # Sanitize the filename so it cannot corrupt the header or exploit the browser.
+    try:
+        filename = get_valid_filename(entry.get('name') or 'proof')
+    except SuspiciousFileOperation:
+        filename = 'proof'
+    response = FileResponse(open(absolute, 'rb'), content_type=content_type)
+    response['Content-Disposition'] = '%s; filename="%s"' % (disposition, filename)
+    response['X-Content-Type-Options'] = 'nosniff'
     return response
