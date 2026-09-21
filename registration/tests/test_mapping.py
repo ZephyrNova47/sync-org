@@ -134,8 +134,8 @@ def test_handles_null_text_answers():
 
     # Mapping succeeds despite null textAnswers
     assert mapped.fields['applicant_name'] == 'Nguyen Van A'
-    # Null textAnswers yields no field
-    assert 'email' not in mapped.fields
+    # Null textAnswers yields an empty field (needed for sync engine update path)
+    assert mapped.fields['email'] == ''
 
 
 def test_handles_null_file_upload_answers():

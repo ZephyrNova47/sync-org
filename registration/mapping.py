@@ -30,8 +30,8 @@ class MappedResponse:
     fields: dict
     uploads: list
     unknown_question_ids: list
-    skipped_uploads: list
     raw: dict
+    skipped_uploads: list = dataclasses.field(default_factory=list)
 
 
 def _parse_time(value):
@@ -65,9 +65,7 @@ def map_response(response, form_id, config):
         elif field != PROOF_FIELD:
             values = [a.get('value', '') for a in
                       (answer.get('textAnswers') or {}).get('answers', [])]
-            result = ', '.join(v for v in values if v)
-            if result:
-                fields[field] = result
+            fields[field] = ', '.join(v for v in values if v)
 
     submitted = response.get('lastSubmittedTime') or response['createTime']
 
