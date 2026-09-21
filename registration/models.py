@@ -43,7 +43,7 @@ class Registration(models.Model):
     facebook = models.CharField(_('Facebook'), max_length=256, blank=True)
     email = models.EmailField(_('email address'), blank=True)
     phone = models.CharField(_('phone number'), max_length=32, blank=True)
-    proof_files = models.JSONField(_('proof'), default=list)
+    proof_files = models.JSONField(_('proof'), default=list, blank=True)
 
     # Review.
     reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name=_('reviewer'),
