@@ -4,12 +4,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-
-def env(name, default=None):
-    value = os.environ.get(name, default)
-    if value is None:
-        raise RuntimeError('Missing required environment variable: %s' % name)
-    return value
+from registration.forms_map import KYC_MAP, NEW_ORG_MAP  # noqa: E402
 
 
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'insecure-development-key')
@@ -88,5 +83,13 @@ SYNC_OVERLAP = datetime.timedelta(minutes=5)
 
 GOOGLE_CREDENTIALS_FILE = os.environ.get('GOOGLE_CREDENTIALS_FILE', '')
 
-# Assembled in Task 5 from the committed question-ID maps. Empty until then.
-GOOGLE_FORMS = {}
+# Form IDs come from the environment so staging can point at test forms; the
+# question maps are committed so a change to them is reviewable.
+GOOGLE_FORMS = {
+    form_id: config
+    for form_id, config in (
+        (os.environ.get('GOOGLE_FORM_NEW_ID', ''), {'kind': 'new', 'map': NEW_ORG_MAP}),
+        (os.environ.get('GOOGLE_FORM_KYC_ID', ''), {'kind': 'kyc', 'map': KYC_MAP}),
+    )
+    if form_id
+}
