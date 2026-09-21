@@ -1,7 +1,10 @@
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+
+REVIEWERS_GROUP = 'Reviewers'
 
 
 class Registration(models.Model):
@@ -102,3 +105,17 @@ class SyncCursor(models.Model):
 
     def __str__(self):
         return self.form_id
+
+
+class Reviewer(User):
+    """A staff account that may review registrations and nothing else.
+
+    A proxy of auth.User so the admin can offer a one-field way to create one
+    without exposing the full user form, its permission widgets, or any way for
+    a reviewer to grant themselves more.
+    """
+
+    class Meta:
+        proxy = True
+        verbose_name = _('reviewer')
+        verbose_name_plural = _('reviewers')
