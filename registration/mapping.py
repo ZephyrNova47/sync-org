@@ -30,6 +30,7 @@ class MappedResponse:
     fields: dict
     uploads: list
     unknown_question_ids: list
+    skipped_uploads: list
     raw: dict
 
 
@@ -45,6 +46,7 @@ def map_response(response, form_id, config):
     fields = {}
     uploads = []
     unknown = []
+    skipped_uploads = []
 
     for question_id, answer in (response.get('answers') or {}).items():
         field = field_map.get(question_id)
@@ -53,13 +55,19 @@ def map_response(response, form_id, config):
             continue
 
         if 'fileUploadAnswers' in answer:
-            for upload in answer['fileUploadAnswers'].get('answers', []):
-                uploads.append(ProofUpload(file_id=upload['fileId'],
-                                           name=upload.get('fileName', upload['fileId'])))
+            for upload in (answer.get('fileUploadAnswers') or {}).get('answers', []):
+                file_id = upload.get('fileId')
+                if file_id is None:
+                    skipped_uploads.append(question_id)
+                    continue
+                uploads.append(ProofUpload(file_id=file_id,
+                                           name=upload.get('fileName', file_id)))
         elif field != PROOF_FIELD:
             values = [a.get('value', '') for a in
-                      answer.get('textAnswers', {}).get('answers', [])]
-            fields[field] = ', '.join(v for v in values if v)
+                      (answer.get('textAnswers') or {}).get('answers', [])]
+            result = ', '.join(v for v in values if v)
+            if result:
+                fields[field] = result
 
     submitted = response.get('lastSubmittedTime') or response['createTime']
 
@@ -71,5 +79,6 @@ def map_response(response, form_id, config):
         fields=fields,
         uploads=uploads,
         unknown_question_ids=sorted(unknown),
+        skipped_uploads=sorted(skipped_uploads),
         raw=response,
     )

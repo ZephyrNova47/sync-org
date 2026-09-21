@@ -98,3 +98,57 @@ def test_falls_back_to_create_time_when_there_is_no_last_submitted_time():
 
     assert mapped.submitted_at == datetime.datetime(
         2026, 9, 20, 3, 12, 44, 123000, tzinfo=datetime.timezone.utc)
+
+
+def test_skips_upload_entry_missing_file_id():
+    """An upload entry missing fileId is skipped, not raised. Other answers map normally."""
+    response = dict(RESPONSE, answers=dict(RESPONSE['answers'], **{
+        'q-proof': {'questionId': 'q-proof',
+                    'fileUploadAnswers': {'answers': [
+                        {'fileId': 'drive-1', 'fileName': 'good.jpg'},
+                        {'fileName': 'bad-no-id.jpg'},  # Missing fileId
+                        {'fileId': 'drive-2', 'fileName': 'also-good.pdf'},
+                    ]}},
+    }))
+
+    mapped = map_response(response, 'form-new', CONFIG)
+
+    # Mapping succeeds, malformed entry skipped, good entries collected
+    assert len(mapped.uploads) == 2
+    assert mapped.uploads[0].file_id == 'drive-1'
+    assert mapped.uploads[1].file_id == 'drive-2'
+    # Skipped upload is tracked
+    assert mapped.skipped_uploads == ['q-proof']
+    # Other fields still map correctly
+    assert mapped.fields['applicant_name'] == 'Nguyen Van A'
+
+
+def test_handles_null_text_answers():
+    """Explicitly null textAnswers does not crash. Other answers map normally."""
+    response = dict(RESPONSE, answers={
+        'q-name': RESPONSE['answers']['q-name'],  # Good answer
+        'q-email': {'questionId': 'q-email', 'textAnswers': None},  # Null instead of dict
+    })
+
+    mapped = map_response(response, 'form-new', CONFIG)
+
+    # Mapping succeeds despite null textAnswers
+    assert mapped.fields['applicant_name'] == 'Nguyen Van A'
+    # Null textAnswers yields no field
+    assert 'email' not in mapped.fields
+
+
+def test_handles_null_file_upload_answers():
+    """Explicitly null fileUploadAnswers does not crash. Other answers map normally."""
+    response = dict(RESPONSE, answers={
+        'q-name': RESPONSE['answers']['q-name'],  # Good answer
+        'q-proof': {'questionId': 'q-proof', 'fileUploadAnswers': None},  # Null instead of dict
+    })
+
+    mapped = map_response(response, 'form-new', CONFIG)
+
+    # Mapping succeeds despite null fileUploadAnswers
+    assert mapped.fields['applicant_name'] == 'Nguyen Van A'
+    # Null fileUploadAnswers yields no uploads
+    assert mapped.uploads == []
+    assert mapped.skipped_uploads == []
