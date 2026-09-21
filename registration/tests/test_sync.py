@@ -2,7 +2,6 @@ import datetime
 
 import pytest
 from django.contrib.auth.models import User
-from django.utils import timezone
 
 from registration.models import Registration, SyncCursor
 from registration.sync import retry_proof_files, sync_all, sync_form
@@ -97,6 +96,31 @@ def test_a_malformed_response_is_recorded_and_the_batch_continues():
 
 
 @pytest.mark.django_db
+def test_the_watermark_does_not_advance_past_a_failed_response():
+    # This response has a submitted-at timestamp buried in its raw payload,
+    # but map_response never gets far enough to read it out: it dies on the
+    # missing responseId. It must not be able to push the watermark forward.
+    broken = {'createTime': '2026-09-20T04:00:00Z',
+              'lastSubmittedTime': '2026-09-20T04:00:00Z', 'answers': {}}
+    client = FakeGoogleClient({'form-new': [
+        broken,
+        response('r2', submitted='2026-09-21T09:30:00Z'),
+    ]}, {})
+
+    result = sync_form('form-new', CONFIG, client)
+
+    assert result.failed == 1
+    assert result.created == 1
+    cursor = SyncCursor.objects.get(form_id='form-new')
+    assert cursor.last_synced_at is None
+
+    sync_form('form-new', CONFIG, client)
+
+    _form_id, since = client.listed[-1]
+    assert since is None
+
+
+@pytest.mark.django_db
 def test_proof_files_are_downloaded_and_recorded():
     client = FakeGoogleClient({'form-new': [response('r1', files=['drive-1'])]},
                               {'drive-1': b'JPEGDATA'})
@@ -122,6 +146,23 @@ def test_a_failed_download_still_creates_the_row_with_a_drive_url():
     assert 'path' not in entry
     assert entry['url'] == 'https://drive.google.com/file/d/drive-1/view'
     assert entry['error']
+
+
+@pytest.mark.django_db
+def test_edited_proof_files_are_reconciled_by_file_id():
+    client = FakeGoogleClient(
+        {'form-new': [response('r1', files=['drive-1'])]},
+        {'drive-1': b'OLD', 'drive-2': b'NEW'})
+    sync_form('form-new', CONFIG, client)
+
+    client.responses['form-new'] = [response('r1', files=['drive-2'])]
+    sync_form('form-new', CONFIG, client, full=True)
+
+    entries = Registration.objects.get(response_id='r1').proof_files
+    assert len(entries) == 1
+    assert entries[0]['file_id'] == 'drive-2'
+    assert entries[0]['path'].startswith('proof/')
+    assert 'drive-2' in client.downloaded
 
 
 @pytest.mark.django_db

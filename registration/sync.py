@@ -102,8 +102,12 @@ def import_response(mapped, client):
             values['proof_files'] = store_proof_files(mapped, client)
             return Registration.objects.create(response_id=mapped.response_id, **values), 'created'
 
-        if not existing.proof_files and mapped.uploads:
-            values['proof_files'] = store_proof_files(mapped, client)
+        if mapped.uploads:
+            kept = {entry['file_id']: entry for entry in existing.proof_files if entry.get('path')}
+            values['proof_files'] = [
+                kept.get(upload.file_id) or _download_one(upload, client)
+                for upload in mapped.uploads
+            ]
         for field, value in values.items():
             setattr(existing, field, value)
         existing.save()
@@ -146,6 +150,11 @@ def sync_form(form_id, config, client, *, since=None, full=False):
         cursor.save()
         return result
 
+    if result.failed:
+        # A failed response must stay inside the next poll's window, or it is
+        # never retried. Holding the mark re-lists work we already have, which
+        # is free: response_id is unique, so re-import is a no-op.
+        newest = cursor.last_synced_at
     cursor.last_synced_at = newest
     cursor.last_run_at = timezone.now()
     cursor.last_error = '' if result.ok else '; '.join(result.errors)
