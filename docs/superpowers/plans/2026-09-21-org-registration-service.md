@@ -2837,7 +2837,7 @@ git commit -m "feat: add approve and reject review actions"
 ### Task 12: Admin branding and the sync cursor view
 
 **Files:**
-- Modify: `registration/admin.py`, `orgreg/urls.py`
+- Modify: `registration/admin.py`
 - Test: `registration/tests/test_admin_site.py`
 
 **Interfaces:**
