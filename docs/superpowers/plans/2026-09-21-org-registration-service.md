@@ -211,7 +211,7 @@ MEDIA_ROOT = Path(os.environ.get('MEDIA_ROOT', BASE_DIR / 'media'))
 MEDIA_URL = None
 PROOF_DIR = 'proof'
 
-# Super administrator, seeded by `manage.py ensure_superadmin`.
+# Super administrator, seeded by `manage.py create_admin`.
 SUPERADMIN_USERNAME = os.environ.get('SUPERADMIN_USERNAME', 'admin')
 SUPERADMIN_EMAIL = os.environ.get('SUPERADMIN_EMAIL', 'admin@example.com')
 SUPERADMIN_PASSWORD = os.environ.get('SUPERADMIN_PASSWORD', '')
@@ -293,7 +293,7 @@ DJANGO_SECRET_KEY=change-me
 DJANGO_DEBUG=false
 DJANGO_ALLOWED_HOSTS=orgreg.example.com
 
-# Seeded by `manage.py ensure_superadmin`. The password is read here and never
+# Seeded by `manage.py create_admin`. The password is read here and never
 # committed. Rotating it in Django does not get overwritten on redeploy.
 SUPERADMIN_USERNAME=admin
 SUPERADMIN_EMAIL=admin@example.com
@@ -571,16 +571,16 @@ git commit -m "feat: add Registration and SyncCursor models"
 ### Task 3: Seed the super administrator
 
 **Files:**
-- Create: `registration/management/__init__.py`, `registration/management/commands/__init__.py`, `registration/management/commands/ensure_superadmin.py`
-- Test: `registration/tests/test_ensure_superadmin.py`
+- Create: `registration/management/__init__.py`, `registration/management/commands/__init__.py`, `registration/management/commands/create_admin.py`
+- Test: `registration/tests/test_create_admin.py`
 
 **Interfaces:**
 - Consumes: `settings.SUPERADMIN_USERNAME/EMAIL/PASSWORD` from Task 1.
-- Produces: `manage.py ensure_superadmin`, idempotent. Creates the account when absent; when present, forces `is_staff` and `is_superuser` true and leaves the password untouched.
+- Produces: `manage.py create_admin`, idempotent. Creates the account when absent; when present, forces `is_staff` and `is_superuser` true and leaves the password untouched.
 
 - [ ] **Step 1: Write the failing test**
 
-`registration/tests/test_ensure_superadmin.py`:
+`registration/tests/test_create_admin.py`:
 
 ```python
 import pytest
@@ -594,7 +594,7 @@ def test_creates_the_account_when_absent(settings):
     settings.SUPERADMIN_EMAIL = 'boss@example.com'
     settings.SUPERADMIN_PASSWORD = 'a-long-enough-password'
 
-    call_command('ensure_superadmin')
+    call_command('create_admin')
 
     user = User.objects.get(username='boss')
     assert user.is_superuser and user.is_staff
@@ -607,7 +607,7 @@ def test_does_not_reset_an_existing_password(settings):
     settings.SUPERADMIN_PASSWORD = 'from-the-environment'
     User.objects.create_superuser('boss', 'boss@example.com', 'rotated-by-hand')
 
-    call_command('ensure_superadmin')
+    call_command('create_admin')
 
     assert User.objects.get(username='boss').check_password('rotated-by-hand')
 
@@ -619,7 +619,7 @@ def test_restores_staff_and_superuser_flags(settings):
     User.objects.create_user('boss', 'boss@example.com', 'pw',
                              is_staff=False, is_superuser=False)
 
-    call_command('ensure_superadmin')
+    call_command('create_admin')
 
     user = User.objects.get(username='boss')
     assert user.is_superuser and user.is_staff
@@ -630,8 +630,8 @@ def test_running_twice_is_idempotent(settings):
     settings.SUPERADMIN_USERNAME = 'boss'
     settings.SUPERADMIN_PASSWORD = 'a-long-enough-password'
 
-    call_command('ensure_superadmin')
-    call_command('ensure_superadmin')
+    call_command('create_admin')
+    call_command('create_admin')
 
     assert User.objects.filter(username='boss').count() == 1
 
@@ -642,21 +642,21 @@ def test_refuses_to_create_without_a_password(settings):
     settings.SUPERADMIN_PASSWORD = ''
 
     with pytest.raises(CommandError):
-        call_command('ensure_superadmin')
+        call_command('create_admin')
 
     assert not User.objects.filter(username='boss').exists()
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `.venv/bin/pytest registration/tests/test_ensure_superadmin.py`
-Expected: FAIL with `CommandError: Unknown command: 'ensure_superadmin'`.
+Run: `.venv/bin/pytest registration/tests/test_create_admin.py`
+Expected: FAIL with `CommandError: Unknown command: 'create_admin'`.
 
 - [ ] **Step 3: Write the command**
 
 Create `registration/management/__init__.py` and `registration/management/commands/__init__.py`, both empty.
 
-`registration/management/commands/ensure_superadmin.py`:
+`registration/management/commands/create_admin.py`:
 
 ```python
 from django.conf import settings
@@ -697,14 +697,14 @@ class Command(BaseCommand):
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `.venv/bin/pytest registration/tests/test_ensure_superadmin.py`
+Run: `.venv/bin/pytest registration/tests/test_create_admin.py`
 Expected: 5 passed.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add registration/management registration/tests/test_ensure_superadmin.py
-git commit -m "feat: add ensure_superadmin management command"
+git add registration/management registration/tests/test_create_admin.py
+git commit -m "feat: add create_admin management command"
 ```
 
 ---
@@ -2965,7 +2965,7 @@ Run:
 ```bash
 rm -f db.sqlite3
 SUPERADMIN_PASSWORD=a-long-enough-password .venv/bin/python manage.py migrate
-SUPERADMIN_PASSWORD=a-long-enough-password .venv/bin/python manage.py ensure_superadmin
+SUPERADMIN_PASSWORD=a-long-enough-password .venv/bin/python manage.py create_admin
 .venv/bin/python manage.py check --deploy
 ```
 
@@ -2995,7 +2995,7 @@ python3 -m venv .venv
 cp .env.example .env          # then fill it in
 export $(grep -v '^#' .env | xargs)
 .venv/bin/python manage.py migrate
-.venv/bin/python manage.py ensure_superadmin
+.venv/bin/python manage.py create_admin
 .venv/bin/python manage.py runserver
 ```
 
@@ -3015,7 +3015,7 @@ No test touches the network or needs a Google credential.
 |---|---|---|
 | Applicant | Not a user here | Fills in the Google Form |
 | Reviewer | Super administrator adds one under Admin → Reviewers | Approve and reject registrations |
-| Super administrator | `manage.py ensure_superadmin`, from the environment | Everything, plus creating reviewers |
+| Super administrator | `manage.py create_admin`, from the environment | Everything, plus creating reviewers |
 
 ## Before it will sync anything
 
@@ -3103,11 +3103,11 @@ Google or the mapping is at fault, and the log has the detail.
 ```bash
 pip install -r requirements.txt
 manage.py migrate
-manage.py ensure_superadmin
+manage.py create_admin
 manage.py collectstatic --noinput
 ```
 
-`ensure_superadmin` is safe on every deploy. It never resets a password that
+`create_admin` is safe on every deploy. It never resets a password that
 has been rotated by hand; it only creates the account when it is missing, and
 restores the staff and superuser flags if something removed them.
 

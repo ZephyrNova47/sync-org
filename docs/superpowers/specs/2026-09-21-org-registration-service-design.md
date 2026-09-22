@@ -239,7 +239,7 @@ because one file could not be fetched would be the worse failure.
 | Reviewer | Django staff user in the `Reviewers` group | `view` and `change` on `Registration`. Nothing else. |
 | Super administrator | Django superuser, seeded from the environment | Everything, plus creating and disabling reviewer accounts. |
 
-**Seeding.** `manage.py ensure_superadmin` is idempotent and runs after `migrate`.
+**Seeding.** `manage.py create_admin` is idempotent and runs after `migrate`.
 It reads `SUPERADMIN_USERNAME`, `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD` from
 settings, which read the environment. If the account is absent it is created; if
 present, the command ensures `is_staff` and `is_superuser` and leaves the
@@ -347,7 +347,7 @@ Admin and permissions:
 - An anonymous request for a proof file is refused.
 - A signed-in non-staff request for a proof file is refused.
 
-`ensure_superadmin`:
+`create_admin`:
 
 - Creates the account when absent.
 - Is idempotent, and does not reset an existing password.
@@ -372,7 +372,7 @@ vnoj-org-registration/
     forms_map.py              question ID to field, per form
     management/commands/
       sync_responses.py
-      ensure_superadmin.py
+      create_admin.py
     migrations/
       0001_initial.py
       0002_reviewers_group.py
@@ -386,7 +386,7 @@ SQLite at `db.sqlite3`. No Celery, no Django REST Framework, no message broker.
 ```
 pip install -r requirements.txt
 python manage.py migrate
-python manage.py ensure_superadmin
+python manage.py create_admin
 ```
 
 Cron:

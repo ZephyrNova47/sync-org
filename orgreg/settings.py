@@ -72,7 +72,7 @@ MEDIA_ROOT = Path(os.environ.get('MEDIA_ROOT', BASE_DIR / 'media'))
 MEDIA_URL = None
 PROOF_DIR = 'proof'
 
-# Super administrator, seeded by `manage.py ensure_superadmin`.
+# Super administrator, seeded by `manage.py create_admin`.
 SUPERADMIN_USERNAME = os.environ.get('SUPERADMIN_USERNAME', 'admin')
 SUPERADMIN_EMAIL = os.environ.get('SUPERADMIN_EMAIL', 'admin@example.com')
 SUPERADMIN_PASSWORD = os.environ.get('SUPERADMIN_PASSWORD', '')
