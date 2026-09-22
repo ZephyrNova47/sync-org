@@ -1,4 +1,4 @@
-# Build status — paused 2026-09-22
+# Build status — updated 2026-09-22
 
 Plan: `docs/superpowers/plans/2026-09-21-org-registration-service.md`
 Spec: `docs/superpowers/specs/2026-09-21-org-registration-service-design.md`
@@ -19,9 +19,21 @@ git-ignored scratch and would not survive `git clean -fdx`.
 |---|---|
 | 1–8 | Complete, committed, independently reviewed clean |
 | 9 | Code complete and committed (`1296689`). **Its fix round has no independent re-review** — see the gap below |
+| 14 | Complete, committed (`7b8371b`), reviewed clean. Runs before Task 10 |
 | 10–13 | Not started: review queue, approve/reject, sync-cursor admin, docs |
 
-76 tests pass; `manage.py check` is clean.
+80 tests pass; `manage.py check` is clean; no migrations outstanding.
+
+## Live Google access — verified working 2026-09-22
+
+Service account `orgreg-sync@gen-lang-client-0471927749.iam.gserviceaccount.com`,
+shared as Editor on the "Register" form. Forms and Drive APIs enabled in project
+`97569645304`. `GOOGLE_FORM_NEW_ID` reads successfully (0 responses so far). All
+eleven question IDs are mapped in `registration/forms_map.py`, verified against
+the live form. `GOOGLE_FORM_KYC_ID` is still empty — that form does not exist
+yet, so every row will be `kind=new` until it does.
+
+Setup instructions: `docs/google-setup.md`.
 
 ## To resume
 
