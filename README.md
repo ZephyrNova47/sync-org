@@ -2,7 +2,12 @@
 
 Applicants fill in a Google Form. This service mirrors those responses into a
 local database every five minutes and gives staff a queue to approve or reject
-them.
+them. Opening the queue also pulls new responses itself, at most once every
+`ADMIN_AUTOSYNC_SECONDS` (default 60s), so a submission shows up without
+waiting for cron — useful on a laptop, where there is no cron at all. A
+**Sync now** button on the queue forces a pull regardless of the throttle.
+Cron remains the mechanism that keeps the queue current when nobody has it
+open.
 
 It has no connection to the VNOI judge: no shared database, no API calls, no
 single sign-on. Approving a registration here records a decision. Creating the

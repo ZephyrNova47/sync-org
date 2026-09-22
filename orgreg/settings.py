@@ -112,6 +112,12 @@ SUPERADMIN_PASSWORD = os.environ.get('SUPERADMIN_PASSWORD', '')
 # out-of-order arrival. Re-seeing a response is harmless: response_id is unique.
 SYNC_OVERLAP = datetime.timedelta(minutes=5)
 
+# Opening the review queue pulls new responses, at most this often. Filtering,
+# searching and paging all re-render the changelist, so an unthrottled pull
+# would make every interaction wait on Google. 0 disables it and leaves the
+# cron job as the only source.
+ADMIN_AUTOSYNC_SECONDS = int(os.environ.get('ADMIN_AUTOSYNC_SECONDS', '60'))
+
 GOOGLE_CREDENTIALS_FILE = os.environ.get('GOOGLE_CREDENTIALS_FILE', '')
 
 # Refuse to download a Drive proof file bigger than this: an actual

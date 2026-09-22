@@ -1,15 +1,26 @@
+import logging
+
 from django import forms
+from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin import helpers
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import Group
+from django.core.exceptions import PermissionDenied
+from django.db.models import Max
+from django.shortcuts import redirect
 from django.template.response import TemplateResponse
-from django.urls import reverse
+from django.urls import path, reverse
+from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 
+from registration.google import build_client
 from registration.models import REVIEWERS_GROUP, Registration, Reviewer, SyncCursor
+from registration.sync import sync_all
+
+logger = logging.getLogger(__name__)
 
 # Reviewers are created through ReviewerAdmin, which constrains what they get.
 # The raw Group admin would let someone hand out permissions by hand.
@@ -140,6 +151,63 @@ class RegistrationAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return request.user.is_superuser
+
+    def get_urls(self):
+        return [
+            path('sync-now/', self.admin_site.admin_view(self.sync_now_view),
+                 name='registration_registration_sync_now'),
+        ] + super().get_urls()
+
+    def changelist_view(self, request, extra_context=None):
+        # Only on a plain page view: an action POST re-renders the changelist,
+        # and syncing there would delay every approve and reject.
+        if request.method == 'GET':
+            self._autosync(request)
+        return super().changelist_view(request, extra_context)
+
+    def _autosync(self, request):
+        seconds = settings.ADMIN_AUTOSYNC_SECONDS
+        if not seconds or not settings.GOOGLE_FORMS:
+            return
+        if not self.has_change_permission(request):
+            return
+        newest = SyncCursor.objects.aggregate(Max('last_run_at'))['last_run_at__max']
+        if newest and (timezone.now() - newest).total_seconds() < seconds:
+            return
+        self._sync(request)
+
+    def sync_now_view(self, request):
+        if not self.has_change_permission(request):
+            raise PermissionDenied
+        self._sync(request)
+        return redirect('admin:registration_registration_changelist')
+
+    def _sync(self, request):
+        """Pull from Google, reporting the outcome as admin messages.
+
+        Never raises: a reviewer must still be able to work on what already
+        arrived when Google is unreachable.
+        """
+        try:
+            results = sync_all(build_client())
+        except Exception as error:
+            logger.exception('Sync from the admin failed')
+            self.message_user(
+                request, _('Could not pull from Google: %s') % error, messages.WARNING)
+            return
+
+        created = sum(r.created for r in results)
+        updated = sum(r.updated for r in results)
+        failed = sum(r.failed for r in results)
+
+        if created or updated:
+            self.message_user(request, _('Pulled %(created)d new and %(updated)d updated '
+                                         'registration(s).') % {'created': created,
+                                                                'updated': updated},
+                              messages.SUCCESS)
+        if failed:
+            self.message_user(request, _('%d response(s) could not be imported; see the '
+                                         'log.') % failed, messages.WARNING)
 
     @admin.action(permissions=['change'], description=_('Approve the selected registrations'))
     def approve_registrations(self, request, queryset):

@@ -88,6 +88,27 @@ Cron:
 `flock` is for legible logs rather than safety — overlapping runs are harmless,
 because `Registration.response_id` is unique.
 
+## Opening the review queue also syncs
+
+Cron alone leaves a gap of up to five minutes, and on a laptop there is no
+cron at all. So opening Admin → Registrations pulls new responses itself, at
+most once every `ADMIN_AUTOSYNC_SECONDS` seconds (default 60; set to `0` to
+disable and rely on cron only). The throttle uses `SyncCursor.last_run_at`,
+which every sync writes — including a manual `manage.py sync_responses` — so
+a recent run of any kind suppresses the next auto-pull. Filtering, searching
+and paging all re-render the changelist as a `GET`, so they are throttled the
+same way; submitting an approve/reject action is a `POST` and never triggers
+a pull, so a reviewer's decision is never delayed by Google.
+
+The **Sync now** button on the queue calls `/admin/registration/registration/
+sync-now/`, which ignores the throttle and pulls immediately. It requires
+change permission on registrations, same as the approve/reject actions.
+
+Either path is wrapped so a Google failure — unreachable network, bad
+credentials, API error — becomes an admin warning message, never a broken
+page: reviewers keep working on what already arrived. Cron remains the
+mechanism that keeps the queue current when nobody has it open.
+
 ## Checking that the sync is healthy
 
 Admin → Sync cursors, visible to the super administrator. Each form shows when
