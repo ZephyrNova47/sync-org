@@ -39,7 +39,7 @@ from django.conf import settings
 from registration.google import build_client
 c = build_client()
 for form_id in settings.GOOGLE_FORMS:
-    form = c._forms.forms().get(formId=form_id).execute()
+    form = c.get_form(form_id)
     for item in form.get('items', []):
         q = (item.get('questionItem') or {}).get('question') or {}
         if q.get('questionId'):
@@ -122,3 +122,14 @@ cookies — all meaningless without HTTPS in front of the app) and `security.W00
 a TLS-terminating reverse proxy in front of the app; a reverse proxy that
 handles HTTPS itself can be configured to set the `SECURE_*` cookie flags and
 HSTS at that layer instead of in Django.
+
+## Troubleshooting
+
+**A proof file downloads instead of previewing in the browser.** This is by
+design, not a bug. The form accepts any file type, so `registration/views.py`
+only renders `.jpg`, `.jpeg`, `.png`, `.webp` and `.pdf` inline; every other
+extension is served as `application/octet-stream` with a `Content-Disposition:
+attachment`. An applicant could otherwise upload an `.html` or `.svg` file
+that would execute in the reviewer's own authenticated admin session if it
+were rendered inline. There is nothing to fix — the file is still reachable,
+it just downloads instead of previewing.

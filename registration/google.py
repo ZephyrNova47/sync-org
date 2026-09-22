@@ -50,6 +50,10 @@ class GoogleClient:
             if not page_token:
                 return
 
+    def get_form(self, form_id):
+        """Return one form's definition, including its question IDs."""
+        return call_with_retry(lambda: self._forms.forms().get(formId=form_id).execute())
+
     def download_file(self, file_id):
         """Return the bytes of one Drive file."""
         from googleapiclient.http import MediaIoBaseDownload

@@ -69,6 +69,14 @@ def test_fake_client_returns_file_bytes_and_records_the_request():
     assert fake.downloaded == ['drive-1']
 
 
+def test_fake_client_returns_the_stored_form_and_records_the_request():
+    form_definition = {'items': [{'questionItem': {'question': {'questionId': 'q1'}}}]}
+    fake = FakeGoogleClient(responses={}, files={}, forms={'form-a': form_definition})
+
+    assert fake.get_form('form-a') is form_definition
+    assert fake.got_forms == ['form-a']
+
+
 def test_fake_client_raises_for_a_file_marked_as_failing():
     fake = FakeGoogleClient(responses={}, files={'drive-1': b'x'}, fail_files={'drive-1'})
 
