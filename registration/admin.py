@@ -137,7 +137,7 @@ class RegistrationAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return request.user.is_superuser
 
-    @admin.action(description=_('Approve the selected registrations'))
+    @admin.action(permissions=['change'], description=_('Approve the selected registrations'))
     def approve_registrations(self, request, queryset):
         approved = sum(1 for r in queryset if r.approve(request.user))
         skipped = queryset.count() - approved
@@ -150,7 +150,7 @@ class RegistrationAdmin(admin.ModelAdmin):
                 _('Left %d alone because they had already been reviewed.') % skipped,
                 messages.WARNING)
 
-    @admin.action(description=_('Reject the selected registrations'))
+    @admin.action(permissions=['change'], description=_('Reject the selected registrations'))
     def reject_registrations(self, request, queryset):
         if request.POST.get('confirmed'):
             form = RejectForm(request.POST)

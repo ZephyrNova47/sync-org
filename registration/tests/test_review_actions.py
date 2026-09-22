@@ -1,5 +1,7 @@
 import pytest
+from django.contrib import messages
 from django.contrib.auth.models import Group, User
+from django.contrib.messages import get_messages
 from django.utils import timezone
 
 from registration.models import REVIEWERS_GROUP, Registration
@@ -101,3 +103,49 @@ def test_approve_stores_an_empty_note(reviewer_client):
 
     target.refresh_from_db()
     assert target.review_note == ''
+
+
+@pytest.mark.django_db
+def test_approve_reports_the_skipped_count_for_a_mixed_selection(reviewer_client):
+    other = User.objects.create_user('other')
+    pending = make('r1')
+    done = make('r2')
+    done.reject(other, 'no')
+
+    response = reviewer_client.post(URL, {'action': 'approve_registrations',
+                                          '_selected_action': [pending.pk, done.pk]},
+                                    follow=True)
+
+    pending.refresh_from_db()
+    assert pending.state == Registration.State.APPROVED
+    done.refresh_from_db()
+    assert done.state == Registration.State.REJECTED
+    assert done.reviewer == other
+
+    warnings = [m for m in get_messages(response.wsgi_request) if m.level == messages.WARNING]
+    assert len(warnings) == 1
+    assert '1' in str(warnings[0])
+
+
+@pytest.mark.django_db
+def test_reject_reports_the_skipped_count_for_a_mixed_selection(reviewer_client):
+    other = User.objects.create_user('other')
+    pending = make('r1')
+    done = make('r2')
+    done.approve(other)
+
+    response = reviewer_client.post(URL, {'action': 'reject_registrations',
+                                          '_selected_action': [pending.pk, done.pk],
+                                          'confirmed': '1',
+                                          'review_note': 'proof unreadable'},
+                                    follow=True)
+
+    pending.refresh_from_db()
+    assert pending.state == Registration.State.REJECTED
+    done.refresh_from_db()
+    assert done.state == Registration.State.APPROVED
+    assert done.reviewer == other
+
+    warnings = [m for m in get_messages(response.wsgi_request) if m.level == messages.WARNING]
+    assert len(warnings) == 1
+    assert '1' in str(warnings[0])
