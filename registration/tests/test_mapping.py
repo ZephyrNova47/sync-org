@@ -151,6 +151,22 @@ def test_the_organization_type_radio_maps_to_a_stored_choice():
     assert mapped.fields['organization_type'] == 'school'
 
 
+def test_an_unrecognised_organization_type_label_is_stored_verbatim():
+    """A renamed radio option has no entry in CHOICE_VALUES; the raw label is
+    kept rather than dropped, so the queue surfaces the drift instead of
+    silently losing the response."""
+    config = {'kind': 'new', 'map': {'41b3d04d': 'organization_type'}}
+    response = {
+        'responseId': 'r1', 'createTime': '2026-09-20T03:00:00Z',
+        'answers': {'41b3d04d': {'questionId': '41b3d04d', 'textAnswers': {
+            'answers': [{'value': 'Tổ chức doanh nghiệp'}]}}},
+    }
+
+    mapped = map_response(response, 'form-new', config)
+
+    assert mapped.fields['organization_type'] == 'Tổ chức doanh nghiệp'
+
+
 def test_handles_null_file_upload_answers():
     """Explicitly null fileUploadAnswers does not crash. Other answers map normally."""
     response = dict(RESPONSE, answers={

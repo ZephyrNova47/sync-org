@@ -51,7 +51,7 @@ class Registration(models.Model):
                                      help_text=_('The judge account to make an '
                                                  'organization admin on approval.'))
     workplace = models.CharField(_('school or workplace'), max_length=256, blank=True)
-    organization_type = models.CharField(_('organization type'), max_length=8, blank=True,
+    organization_type = models.CharField(_('organization type'), max_length=64, blank=True,
                                          choices=OrganizationType.choices)
     codeforces = models.CharField(_('Codeforces handle'), max_length=64, blank=True)
     commitment = models.TextField(_('commitment'), blank=True)
