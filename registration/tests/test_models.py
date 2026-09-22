@@ -70,6 +70,34 @@ def test_approving_a_reviewed_registration_changes_nothing():
 
 
 @pytest.mark.django_db
+def test_str_uses_the_organization_label_when_present():
+    registration = make_registration(kind=Registration.Kind.NEW, name='Alpha Org',
+                                     applicant_name='Nguyen Van A')
+
+    assert str(registration) == 'Alpha Org — Nguyen Van A'
+
+
+@pytest.mark.django_db
+def test_str_falls_back_to_applicant_and_vnoj_account_when_unnamed():
+    # Every pending kind=new row has an empty organization_label (`name` is
+    # reviewer-entered, filled in only on approval). This string is what a
+    # reviewer sees listed on the reject confirmation page, so it must
+    # identify the applicant, not read as a generic "(unnamed)".
+    registration = make_registration(kind=Registration.Kind.NEW, name='',
+                                     applicant_name='Nguyen Van A', vnoj_username='truc')
+
+    assert str(registration) == 'Nguyen Van A (truc)'
+
+
+@pytest.mark.django_db
+def test_str_falls_back_to_applicant_name_alone_without_a_vnoj_account():
+    registration = make_registration(kind=Registration.Kind.NEW, name='',
+                                     applicant_name='Nguyen Van A', vnoj_username='')
+
+    assert str(registration) == 'Nguyen Van A'
+
+
+@pytest.mark.django_db
 def test_organization_label_uses_the_field_matching_the_kind():
     new = make_registration(response_id='a', kind=Registration.Kind.NEW, name='Alpha')
     kyc = make_registration(response_id='b', kind=Registration.Kind.KYC,

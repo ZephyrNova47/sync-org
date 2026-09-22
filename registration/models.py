@@ -72,7 +72,16 @@ class Registration(models.Model):
         verbose_name_plural = _('registrations')
 
     def __str__(self):
-        return '%s — %s' % (self.organization_label or '(unnamed)', self.applicant_name)
+        # organization_label is empty for every pending kind=new row (`name`
+        # is reviewer-entered, filled in only on approval) — this is exactly
+        # what a reviewer sees listed on the reject confirmation page, so it
+        # must identify the applicant rather than read as "(unnamed)".
+        label = self.organization_label
+        if label:
+            return '%s — %s' % (label, self.applicant_name)
+        if self.vnoj_username:
+            return '%s (%s)' % (self.applicant_name, self.vnoj_username)
+        return self.applicant_name or _('(no applicant name)')
 
     @property
     def organization_label(self):

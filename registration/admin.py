@@ -13,6 +13,10 @@ from registration.models import REVIEWERS_GROUP, Registration, Reviewer, SyncCur
 
 # Reviewers are created through ReviewerAdmin, which constrains what they get.
 # The raw Group admin would let someone hand out permissions by hand.
+# This guard only works because 'django.contrib.auth' precedes 'registration'
+# in INSTALLED_APPS (orgreg/settings.py), so Group is already registered by
+# the time this module runs. Reorder INSTALLED_APPS and this silently becomes
+# a no-op, and the raw Group admin quietly comes back.
 if admin.site.is_registered(Group):
     admin.site.unregister(Group)
 
