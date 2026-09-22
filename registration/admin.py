@@ -152,6 +152,38 @@ class RegistrationAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return request.user.is_superuser
 
+    def response_change(self, request, obj):
+        """Act on the Approve / Reject buttons on the change page.
+
+        Django has already saved the form by the time this runs, so whatever the
+        reviewer typed into review_note and name is on `obj` — that is the note
+        the decision records.
+        """
+        decision = '_approve' if '_approve' in request.POST else (
+            '_reject' if '_reject' in request.POST else None)
+        if decision is None:
+            return super().response_change(request, obj)
+
+        if not self.has_change_permission(request, obj):
+            raise PermissionDenied
+
+        if decision == '_reject' and not obj.review_note.strip():
+            self.message_user(request, _('Give a reason before rejecting.'),
+                              messages.ERROR)
+            return redirect(request.path)
+
+        done = (obj.approve(request.user, obj.review_note) if decision == '_approve'
+                else obj.reject(request.user, obj.review_note))
+
+        if done:
+            self.message_user(request, _('Registration %(state)s.') % {
+                'state': obj.get_state_display().lower()}, messages.SUCCESS)
+        else:
+            self.message_user(request, _('Already reviewed — left unchanged.'),
+                              messages.WARNING)
+
+        return redirect('admin:registration_registration_changelist')
+
     def get_urls(self):
         return [
             path('sync-now/', self.admin_site.admin_view(self.sync_now_view),

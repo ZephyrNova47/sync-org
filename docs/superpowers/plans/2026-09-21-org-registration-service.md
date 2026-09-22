@@ -3721,3 +3721,233 @@ git add registration/admin.py orgreg/settings.py .env.example templates \
         registration/tests/test_admin_autosync.py README.md docs/operations.md
 git commit -m "feat: pull new submissions when the review queue is opened"
 ```
+
+---
+
+### Task 16: Approve and reject from the registration page
+
+Added 2026-09-22 at the owner's request. Today the only way to decide is to
+leave the detail page, return to the list, tick a checkbox and pick a bulk
+action — while the thing you need in order to decide (the proof file, the
+applicant's answers) is on the page you just left.
+
+**Goal:** a reviewer opens a registration, reads it, types a note, and clicks
+**Approve** or **Reject** on that same page. The bulk actions stay for batches.
+
+**Files:**
+- Modify: `registration/admin.py`
+- Create: `templates/admin/registration/registration/submit_line.html`
+- Test: `registration/tests/test_review_buttons.py`
+
+**Interfaces:**
+- Consumes: `Registration.approve` / `.reject` (Task 2), `RegistrationAdmin` (Task 10).
+- Produces: `RegistrationAdmin.response_change` handling `_approve` and `_reject`.
+
+**How Django orders this, which the implementation depends on:** the admin saves
+the form *before* calling `response_change`. So by the time we act, whatever the
+reviewer typed into `review_note` and `name` is already on the object. Approve
+and reject therefore pass the note that was just saved, rather than trying to
+read it out of `request.POST` themselves.
+
+**The rules this must not break:**
+- A decision is never silently overwritten. A crafted POST naming `_approve` on
+  an already-decided row must leave it alone — `Registration.approve`/`.reject`
+  already return `False` in that case, so report it rather than ignoring it.
+- A rejection always carries a reason. If `review_note` is empty when Reject is
+  clicked, the row stays pending and the reviewer is told why.
+- Deciding requires change permission, exactly as the bulk actions do.
+
+- [ ] **Step 1: Write the failing tests**
+
+`registration/tests/test_review_buttons.py`:
+
+```python
+import pytest
+from django.contrib.auth.models import Group, Permission, User
+from django.utils import timezone
+
+from registration.models import REVIEWERS_GROUP, Registration
+
+
+def make(response_id='r1', state=Registration.State.PENDING):
+    return Registration.objects.create(
+        form_id='form-new', response_id=response_id, submitted_at=timezone.now(),
+        kind=Registration.Kind.NEW, raw_response={}, applicant_name='Nguyen Van A',
+        vnoj_username='truc', state=state)
+
+
+def url(registration):
+    return '/admin/registration/registration/%d/change/' % registration.pk
+
+
+@pytest.fixture
+def reviewer_client(client, db):
+    reviewer = User.objects.create_user('rev', password='pw', is_staff=True)
+    reviewer.groups.add(Group.objects.get(name=REVIEWERS_GROUP))
+    client.force_login(reviewer)
+    client.reviewer = reviewer
+    return client
+
+
+@pytest.mark.django_db
+def test_the_buttons_appear_on_a_pending_registration(reviewer_client):
+    content = reviewer_client.get(url(make())).content
+
+    assert b'_approve' in content
+    assert b'_reject' in content
+
+
+@pytest.mark.django_db
+def test_the_buttons_are_absent_once_decided(reviewer_client):
+    decided = make(state=Registration.State.APPROVED)
+
+    content = reviewer_client.get(url(decided)).content
+
+    assert b'_approve' not in content
+    assert b'_reject' not in content
+
+
+@pytest.mark.django_db
+def test_approve_decides_and_keeps_what_was_typed(reviewer_client):
+    pending = make()
+
+    reviewer_client.post(url(pending), {'_approve': '1', 'review_note': 'looks fine',
+                                        'name': 'Alpha Club'}, follow=True)
+
+    pending.refresh_from_db()
+    assert pending.state == Registration.State.APPROVED
+    assert pending.reviewer == reviewer_client.reviewer
+    assert pending.reviewed_at is not None
+    assert pending.review_note == 'looks fine'
+    assert pending.name == 'Alpha Club'
+
+
+@pytest.mark.django_db
+def test_reject_records_the_typed_reason(reviewer_client):
+    pending = make()
+
+    reviewer_client.post(url(pending), {'_reject': '1',
+                                        'review_note': 'proof unreadable',
+                                        'name': ''}, follow=True)
+
+    pending.refresh_from_db()
+    assert pending.state == Registration.State.REJECTED
+    assert pending.review_note == 'proof unreadable'
+
+
+@pytest.mark.django_db
+def test_reject_without_a_reason_leaves_it_pending(reviewer_client):
+    pending = make()
+
+    response = reviewer_client.post(url(pending), {'_reject': '1', 'review_note': '',
+                                                   'name': ''}, follow=True)
+
+    pending.refresh_from_db()
+    assert pending.state == Registration.State.PENDING
+    assert b'reason' in response.content.lower()
+
+
+@pytest.mark.django_db
+def test_a_crafted_approve_cannot_overturn_a_decision(reviewer_client):
+    other = User.objects.create_user('other')
+    decided = make()
+    decided.reject(other, 'no')
+
+    reviewer_client.post(url(decided), {'_approve': '1', 'review_note': 'no',
+                                        'name': ''}, follow=True)
+
+    decided.refresh_from_db()
+    assert decided.state == Registration.State.REJECTED
+    assert decided.reviewer == other
+
+
+@pytest.mark.django_db
+def test_a_view_only_reviewer_cannot_decide(client, db):
+    viewer = User.objects.create_user('viewer', password='pw', is_staff=True)
+    viewer.user_permissions.add(Permission.objects.get(codename='view_registration'))
+    client.force_login(viewer)
+    pending = make()
+
+    client.post(url(pending), {'_approve': '1', 'review_note': '', 'name': ''})
+
+    pending.refresh_from_db()
+    assert pending.state == Registration.State.PENDING
+
+
+@pytest.mark.django_db
+def test_plain_save_still_just_saves(reviewer_client):
+    pending = make()
+
+    reviewer_client.post(url(pending), {'_save': '1', 'review_note': 'thinking',
+                                        'name': ''}, follow=True)
+
+    pending.refresh_from_db()
+    assert pending.state == Registration.State.PENDING
+    assert pending.review_note == 'thinking'
+```
+
+- [ ] **Step 2: Run them and watch them fail**
+
+Run: `.venv/bin/pytest registration/tests/test_review_buttons.py -v`
+Expected: FAIL — no buttons, and `_approve` does nothing.
+
+- [ ] **Step 3: Handle the buttons in `RegistrationAdmin`**
+
+Add to `RegistrationAdmin`. `redirect` and `messages` are already imported.
+
+```python
+    def response_change(self, request, obj):
+        """Act on the Approve / Reject buttons on the change page.
+
+        Django has already saved the form by the time this runs, so whatever the
+        reviewer typed into review_note and name is on `obj` — that is the note
+        the decision records.
+        """
+        decision = '_approve' if '_approve' in request.POST else (
+            '_reject' if '_reject' in request.POST else None)
+        if decision is None:
+            return super().response_change(request, obj)
+
+        if not self.has_change_permission(request, obj):
+            raise PermissionDenied
+
+        if decision == '_reject' and not obj.review_note.strip():
+            self.message_user(request, _('Give a reason before rejecting.'),
+                              messages.ERROR)
+            return redirect(request.path)
+
+        done = (obj.approve(request.user, obj.review_note) if decision == '_approve'
+                else obj.reject(request.user, obj.review_note))
+
+        if done:
+            self.message_user(request, _('Registration %(state)s.') % {
+                'state': obj.get_state_display().lower()}, messages.SUCCESS)
+        else:
+            self.message_user(request, _('Already reviewed — left unchanged.'),
+                              messages.WARNING)
+
+        return redirect('admin:registration_registration_changelist')
+```
+
+- [ ] **Step 4: Add the buttons to the form**
+
+`templates/admin/registration/registration/submit_line.html`:
+
+```html
+{% extends "admin/submit_line.html" %}
+{% load i18n %}
+
+{% block submit-row %}
+  {% if original.is_pending and has_change_permission %}
+    <input type="submit" value="{% trans 'Approve' %}" name="_approve">
+    <input type="submit" value="{% trans 'Reject' %}" name="_reject">
+  {% endif %}
+  {{ block.super }}
+{% endblock %}
+```
+
+- [ ] **Step 5: Verify**
+
+Run: `.venv/bin/pytest registration/tests/test_review_buttons.py -v` — all 8 pass.
+Run: `.venv/bin/pytest` — whole suite.
+Run: `.venv/bin/python manage.py check` and `makemigrations --check --dry-run`.

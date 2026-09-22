@@ -1,0 +1,10 @@
+{% extends "admin/submit_line.html" %}
+{% load i18n %}
+
+{% block submit-row %}
+  {% if original.is_pending and has_change_permission %}
+    <input type="submit" value="{% trans 'Approve' %}" name="_approve">
+    <input type="submit" value="{% trans 'Reject' %}" name="_reject">
+  {% endif %}
+  {{ block.super }}
+{% endblock %}
