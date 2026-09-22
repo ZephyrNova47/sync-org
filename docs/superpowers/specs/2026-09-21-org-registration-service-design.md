@@ -304,21 +304,36 @@ variable above.
 
 ### Google credentials
 
-The Forms API does not accept a bare service account. Two paths work:
+> **Corrected 2026-09-22 — this section was wrong as written.** It claimed the
+> Forms API "does not accept a bare service account" and named delegation and
+> OAuth as the only two options. In fact a service account that has been shared
+> onto the form is an ordinary collaborator and works normally. That is the
+> simplest path, it needs no Workspace administrator, and it is the only one the
+> shipped `build_client()` supports. Step-by-step instructions are in
+> `docs/google-setup.md`; the original text is kept below for the record.
+
+**What the service actually does:** authenticate as a service account whose key
+file is `GOOGLE_CREDENTIALS_FILE`, with both Google Forms shared to that service
+account's email as Editor (the Forms API has no read-only collaborator level) and
+the `(File responses)` Drive folder shared to it as Viewer. The service account
+needs no IAM project roles. Its scopes stay read-only.
+
+The two paths below remain valid fallbacks for a Workspace that forbids sharing
+outside the organisation, but **each requires a change to `build_client()`**,
+which today only calls `service_account.Credentials.from_service_account_file`:
 
 1. **Domain-wide delegation** in the Workspace organisation. A Workspace
    administrator authorises the service account's client ID for
-   `forms.responses.readonly` and `drive.readonly`. Preferred: no token to
-   refresh or store.
+   `forms.responses.readonly` and `drive.readonly`. Requires
+   `.with_subject(<form owner>)` on the credentials.
 2. **One-time OAuth consent** as the form owner, storing the resulting refresh
-   token in the file at `GOOGLE_CREDENTIALS_FILE`. Always available, needs one
-   manual step.
+   token in the file at `GOOGLE_CREDENTIALS_FILE`. Requires loading it with
+   `google.oauth2.credentials.Credentials.from_authorized_user_file`.
 
-This must be confirmed with whoever administers the Workspace before
-implementation begins. If neither path is available, the fallback is to poll the
-linked Google Sheet instead, which only requires sharing the sheet with a service
-account — at the cost of losing the stable `responseId`, so deduplication would
-key on timestamp and email instead.
+If none of the three is available, the fallback is to poll the linked Google
+Sheet instead, which only requires sharing the sheet with a service account — at
+the cost of losing the stable `responseId`, so deduplication would key on
+timestamp and email instead.
 
 ## 11. Testing
 

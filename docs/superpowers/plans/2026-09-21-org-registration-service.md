@@ -2985,6 +2985,7 @@ single sign-on. Approving a registration here records a decision. Creating the
 organization in the judge is a separate manual step.
 
 Design: `docs/superpowers/specs/2026-09-21-org-registration-service-design.md`
+Google setup (start here): `docs/google-setup.md`
 Operations: `docs/operations.md`
 
 ## Running it locally
@@ -3032,7 +3033,14 @@ read the IDs out of a form.
 
 ## Google credentials
 
-The Forms API does not accept a bare service account. Pick one of:
+**Getting them from scratch: see `docs/google-setup.md`** — that guide walks
+through creating the service account, sharing both forms and the Drive upload
+folder with it, and reading the two form IDs out of the editor URLs. Read it
+first; this section is the summary.
+
+The shipped `build_client()` loads a service account key file only. The normal
+path is to share each form with the service account's email as Editor. Pick one
+of these only if your Workspace forbids that sharing (each needs a code change):
 
 1. **Domain-wide delegation** — a Workspace administrator authorises the service
    account's client ID for `forms.responses.readonly` and `drive.readonly`.
