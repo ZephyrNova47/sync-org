@@ -3421,3 +3421,303 @@ reference `slug` and `short_name`, which no longer exist. When Task 10 runs, use
 `vnoj_username`, `workplace` and `organization_type` in the list instead, search
 on `applicant_name`, `email`, `vnoj_username` and `workplace`, and keep `name`
 out of the read-only set so a reviewer can fill it in.
+
+---
+
+### Task 15: Pull new submissions when the queue is opened
+
+Added 2026-09-22 at the owner's request, after they submitted a test response and
+found nothing appeared: on a laptop there is no cron, so nothing polls.
+
+**Goal:** opening the review queue pulls new responses, throttled so that
+filtering, searching and paging do not each wait on a Google round trip; plus an
+explicit button that syncs regardless of the throttle.
+
+**Files:**
+- Modify: `registration/admin.py`, `orgreg/settings.py`, `.env.example`
+- Create: `templates/admin/registration/registration/change_list.html`
+- Test: `registration/tests/test_admin_autosync.py`
+
+**Interfaces:**
+- Consumes: `sync_all` (Task 7), `build_client` (Task 6), `SyncCursor` (Task 2).
+- Produces: `settings.ADMIN_AUTOSYNC_SECONDS: int`; admin URL name
+  `admin:registration_registration_sync_now`.
+
+**The throttle needs no new state.** `SyncCursor.last_run_at` is already written
+on every sync. The newest value across cursors is when anything last ran, so a
+manual `manage.py sync_responses` also suppresses the next auto-pull, which is
+the behaviour you want.
+
+**The rule this task must not break:** a Google failure must never break the
+queue page. Reviewers have to be able to work on what already arrived even when
+Google is unreachable. Every sync path here is wrapped so failure becomes an
+admin warning, not an exception.
+
+- [ ] **Step 1: Write the failing tests**
+
+`registration/tests/test_admin_autosync.py`:
+
+```python
+import datetime
+
+import pytest
+from django.contrib import messages
+from django.contrib.auth.models import Group, User
+from django.contrib.messages import get_messages
+from django.utils import timezone
+
+from registration.models import REVIEWERS_GROUP, Registration, SyncCursor
+from registration.tests.fakes import FakeGoogleClient
+
+URL = '/admin/registration/registration/'
+SYNC_NOW = '/admin/registration/registration/sync-now/'
+FORMS = {'form-new': {'kind': 'new', 'map': {'q-name': 'applicant_name'}}}
+
+
+def response(response_id):
+    return {'responseId': response_id, 'createTime': '2026-09-20T04:00:00Z',
+            'lastSubmittedTime': '2026-09-20T04:00:00Z',
+            'answers': {'q-name': {'questionId': 'q-name',
+                                   'textAnswers': {'answers': [{'value': 'A'}]}}}}
+
+
+@pytest.fixture
+def reviewer_client(client, db):
+    reviewer = User.objects.create_user('rev', password='pw', is_staff=True)
+    reviewer.groups.add(Group.objects.get(name=REVIEWERS_GROUP))
+    client.force_login(reviewer)
+    return client
+
+
+@pytest.fixture
+def patched_client(monkeypatch):
+    fake = FakeGoogleClient({'form-new': [response('r1')]}, {})
+    monkeypatch.setattr('registration.admin.build_client', lambda: fake)
+    return fake
+
+
+@pytest.mark.django_db
+def test_opening_the_queue_pulls_new_responses(settings, reviewer_client, patched_client):
+    settings.GOOGLE_FORMS = FORMS
+    settings.ADMIN_AUTOSYNC_SECONDS = 60
+
+    reviewer_client.get(URL)
+
+    assert Registration.objects.filter(response_id='r1').exists()
+
+
+@pytest.mark.django_db
+def test_a_recent_sync_suppresses_the_next_pull(settings, reviewer_client, patched_client):
+    settings.GOOGLE_FORMS = FORMS
+    settings.ADMIN_AUTOSYNC_SECONDS = 60
+    SyncCursor.objects.create(form_id='form-new', last_run_at=timezone.now())
+
+    reviewer_client.get(URL)
+
+    assert patched_client.listed == []
+
+
+@pytest.mark.django_db
+def test_a_stale_cursor_allows_the_pull(settings, reviewer_client, patched_client):
+    settings.GOOGLE_FORMS = FORMS
+    settings.ADMIN_AUTOSYNC_SECONDS = 60
+    SyncCursor.objects.create(
+        form_id='form-new',
+        last_run_at=timezone.now() - datetime.timedelta(seconds=120))
+
+    reviewer_client.get(URL)
+
+    assert patched_client.listed != []
+
+
+@pytest.mark.django_db
+def test_zero_disables_the_auto_pull(settings, reviewer_client, patched_client):
+    settings.GOOGLE_FORMS = FORMS
+    settings.ADMIN_AUTOSYNC_SECONDS = 0
+
+    reviewer_client.get(URL)
+
+    assert patched_client.listed == []
+
+
+@pytest.mark.django_db
+def test_google_being_unreachable_does_not_break_the_queue(
+        settings, reviewer_client, monkeypatch):
+    settings.GOOGLE_FORMS = FORMS
+    settings.ADMIN_AUTOSYNC_SECONDS = 60
+
+    def explode():
+        raise RuntimeError('credentials are wrong')
+
+    monkeypatch.setattr('registration.admin.build_client', explode)
+
+    response_ = reviewer_client.get(URL, follow=True)
+
+    # The reviewer must still be able to work on what already arrived.
+    assert response_.status_code == 200
+    warnings = [m for m in get_messages(response_.wsgi_request)
+                if m.level == messages.WARNING]
+    assert warnings, 'the failure should be reported, not swallowed'
+
+
+@pytest.mark.django_db
+def test_an_action_post_does_not_trigger_a_pull(settings, reviewer_client, patched_client):
+    settings.GOOGLE_FORMS = FORMS
+    settings.ADMIN_AUTOSYNC_SECONDS = 60
+
+    reviewer_client.post(URL, {'action': 'approve_registrations',
+                               '_selected_action': []}, follow=True)
+
+    assert patched_client.listed == []
+
+
+@pytest.mark.django_db
+def test_sync_now_ignores_the_throttle(settings, reviewer_client, patched_client):
+    settings.GOOGLE_FORMS = FORMS
+    settings.ADMIN_AUTOSYNC_SECONDS = 60
+    SyncCursor.objects.create(form_id='form-new', last_run_at=timezone.now())
+
+    reviewer_client.get(SYNC_NOW, follow=True)
+
+    assert patched_client.listed != []
+
+
+@pytest.mark.django_db
+def test_sync_now_needs_change_permission(client, db, patched_client, settings):
+    settings.GOOGLE_FORMS = FORMS
+    client.force_login(User.objects.create_user('nobody', password='pw'))
+
+    assert client.get(SYNC_NOW).status_code in (302, 403)
+    assert patched_client.listed == []
+```
+
+- [ ] **Step 2: Run them and watch them fail**
+
+Run: `.venv/bin/pytest registration/tests/test_admin_autosync.py -v`
+Expected: FAIL — no `sync-now/` route, no auto-pull.
+
+- [ ] **Step 3: Add the setting**
+
+In `orgreg/settings.py`, beside the other sync settings:
+
+```python
+# Opening the review queue pulls new responses, at most this often. Filtering,
+# searching and paging all re-render the changelist, so an unthrottled pull
+# would make every interaction wait on Google. 0 disables it and leaves the
+# cron job as the only source.
+ADMIN_AUTOSYNC_SECONDS = int(os.environ.get('ADMIN_AUTOSYNC_SECONDS', '60'))
+```
+
+Add to `.env.example`:
+
+```
+# Seconds between automatic pulls when the review queue is opened. 0 disables.
+ADMIN_AUTOSYNC_SECONDS=60
+```
+
+- [ ] **Step 4: Implement it in `RegistrationAdmin`**
+
+Imports go in the top block: `Max` from `django.db.models`, `path` from
+`django.urls`, `redirect` from `django.shortcuts`, `timezone` from
+`django.utils`, `PermissionDenied` from `django.core.exceptions`, plus
+`build_client` from `registration.google`, `sync_all` from `registration.sync`,
+and `SyncCursor` added to the existing models import. Add `import logging` and a
+module-level `logger = logging.getLogger(__name__)` if not already present.
+
+```python
+    def get_urls(self):
+        return [
+            path('sync-now/', self.admin_site.admin_view(self.sync_now_view),
+                 name='registration_registration_sync_now'),
+        ] + super().get_urls()
+
+    def changelist_view(self, request, extra_context=None):
+        # Only on a plain page view: an action POST re-renders the changelist,
+        # and syncing there would delay every approve and reject.
+        if request.method == 'GET':
+            self._autosync(request)
+        return super().changelist_view(request, extra_context)
+
+    def _autosync(self, request):
+        seconds = settings.ADMIN_AUTOSYNC_SECONDS
+        if not seconds or not settings.GOOGLE_FORMS:
+            return
+        if not self.has_change_permission(request):
+            return
+        newest = SyncCursor.objects.aggregate(Max('last_run_at'))['last_run_at__max']
+        if newest and (timezone.now() - newest).total_seconds() < seconds:
+            return
+        self._sync(request)
+
+    def sync_now_view(self, request):
+        if not self.has_change_permission(request):
+            raise PermissionDenied
+        self._sync(request)
+        return redirect('admin:registration_registration_changelist')
+
+    def _sync(self, request):
+        """Pull from Google, reporting the outcome as admin messages.
+
+        Never raises: a reviewer must still be able to work on what already
+        arrived when Google is unreachable.
+        """
+        try:
+            results = sync_all(build_client())
+        except Exception as error:
+            logger.exception('Sync from the admin failed')
+            self.message_user(
+                request, _('Could not pull from Google: %s') % error, messages.WARNING)
+            return
+
+        created = sum(r.created for r in results)
+        updated = sum(r.updated for r in results)
+        failed = sum(r.failed for r in results)
+
+        if created or updated:
+            self.message_user(request, _('Pulled %(created)d new and %(updated)d updated '
+                                         'registration(s).') % {'created': created,
+                                                                'updated': updated},
+                              messages.SUCCESS)
+        if failed:
+            self.message_user(request, _('%d response(s) could not be imported; see the '
+                                         'log.') % failed, messages.WARNING)
+```
+
+- [ ] **Step 5: Add the button**
+
+`templates/admin/registration/registration/change_list.html`:
+
+```html
+{% extends "admin/change_list.html" %}
+{% load i18n %}
+
+{% block object-tools-items %}
+  <li>
+    <a href="{% url 'admin:registration_registration_sync_now' %}">
+      {% trans "Sync now" %}
+    </a>
+  </li>
+  {{ block.super }}
+{% endblock %}
+```
+
+- [ ] **Step 6: Run the tests**
+
+Run: `.venv/bin/pytest registration/tests/test_admin_autosync.py -v` — all 8 pass.
+Run: `.venv/bin/pytest` — whole suite.
+Run: `.venv/bin/python manage.py makemigrations --check --dry-run` — no changes.
+
+- [ ] **Step 7: Document it**
+
+In `README.md` and `docs/operations.md`, say that the queue pulls automatically
+when opened, at most once per `ADMIN_AUTOSYNC_SECONDS`, that the **Sync now**
+button forces it, and that cron remains the mechanism that keeps the queue
+current when nobody has it open.
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add registration/admin.py orgreg/settings.py .env.example templates \
+        registration/tests/test_admin_autosync.py README.md docs/operations.md
+git commit -m "feat: pull new submissions when the review queue is opened"
+```
