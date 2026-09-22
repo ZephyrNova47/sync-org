@@ -55,8 +55,21 @@ class GoogleClient:
         return call_with_retry(lambda: self._forms.forms().get(formId=form_id).execute())
 
     def download_file(self, file_id):
-        """Return the bytes of one Drive file."""
+        """Return the bytes of one Drive file, refusing anything over
+        settings.PROOF_MAX_BYTES. Drive reports `size` as a string, and omits
+        it for some file types (e.g. native Google Docs); a missing size is
+        treated as unknown and the download is allowed rather than blocked."""
         from googleapiclient.http import MediaIoBaseDownload
+
+        metadata = call_with_retry(
+            lambda: self._drive.files().get(fileId=file_id, fields='size').execute())
+        reported_size = metadata.get('size')
+        if reported_size is not None:
+            reported_size = int(reported_size)
+            if reported_size > settings.PROOF_MAX_BYTES:
+                raise ValueError(
+                    'Drive file %s is %d bytes, over the %d byte cap (PROOF_MAX_BYTES)'
+                    % (file_id, reported_size, settings.PROOF_MAX_BYTES))
 
         buffer = io.BytesIO()
         downloader = MediaIoBaseDownload(

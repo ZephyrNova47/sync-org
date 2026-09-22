@@ -1,10 +1,12 @@
 import datetime
+import logging
 
 import pytest
 from django.contrib.auth.models import User
 
+from registration.mapping import map_response
 from registration.models import Registration, SyncCursor
-from registration.sync import retry_proof_files, sync_all, sync_form
+from registration.sync import import_response, retry_proof_files, sync_all, sync_form
 from registration.tests.fakes import FakeGoogleClient
 
 CONFIG = {'kind': 'new', 'map': {'q-name': 'applicant_name', 'q-proof': 'proof_files'}}
@@ -149,6 +151,23 @@ def test_a_failed_download_still_creates_the_row_with_a_drive_url():
 
 
 @pytest.mark.django_db
+def test_an_oversized_file_still_creates_the_row_with_a_drive_url():
+    # A file over PROOF_MAX_BYTES must be handled exactly like any other
+    # download failure: _download_one catches it, records the Drive link and
+    # the error, and the submission is not lost.
+    client = FakeGoogleClient({'form-new': [response('r1', files=['drive-1'])]},
+                              {'drive-1': b'x'}, oversized_files={'drive-1'})
+
+    result = sync_form('form-new', CONFIG, client)
+
+    assert result.created == 1
+    entry = Registration.objects.get(response_id='r1').proof_files[0]
+    assert 'path' not in entry
+    assert entry['url'] == 'https://drive.google.com/file/d/drive-1/view'
+    assert entry['error']
+
+
+@pytest.mark.django_db
 def test_edited_proof_files_are_reconciled_by_file_id():
     client = FakeGoogleClient(
         {'form-new': [response('r1', files=['drive-1'])]},
@@ -177,6 +196,67 @@ def test_retry_files_downloads_what_failed_before():
     entry = Registration.objects.get(response_id='r1').proof_files[0]
     assert entry['path'].startswith('proof/')
     assert 'error' not in entry
+
+
+@pytest.mark.django_db
+def test_retry_files_repairs_a_reviewed_row_but_logs_a_warning(caplog):
+    # --retry-files is the documented recovery for an unshared Drive folder,
+    # so it must still repair a row that has already been approved or
+    # rejected — but that must be on the record, not silent.
+    client = FakeGoogleClient({'form-new': [response('r1', files=['drive-1'])]},
+                              {'drive-1': b'JPEGDATA'}, fail_files={'drive-1'})
+    sync_form('form-new', CONFIG, client)
+    reviewer = User.objects.create_user('rev')
+    registration = Registration.objects.get(response_id='r1')
+    registration.approve(reviewer, 'fine')
+
+    client.fail_files.clear()
+    # LOGGING (orgreg/settings.py) sets propagate=False on the 'registration'
+    # logger so its records never reach the root logger caplog listens on by
+    # default — attach caplog's handler directly to see them.
+    logging.getLogger('registration').addHandler(caplog.handler)
+    with caplog.at_level('WARNING', logger='registration'):
+        retry_proof_files(client)
+
+    registration.refresh_from_db()
+    assert registration.proof_files[0]['path'].startswith('proof/')
+    assert any(
+        str(registration.pk) in message and 'approved' in message
+        for message in caplog.messages)
+
+
+@pytest.mark.django_db
+def test_an_unknown_field_in_the_map_fails_the_update_path_too():
+    # forms_map.py pointing a question at a nonexistent model field must be
+    # loud on both the create path (a TypeError from Registration.create, not
+    # silenced anywhere) and the update path — previously setattr() on the
+    # update path swallowed it silently instead of raising.
+    client = FakeGoogleClient({}, {})
+    good = map_response(response('r1'), 'form-new', CONFIG)
+    import_response(good, client)
+
+    bad_config = {'kind': 'new', 'map': {'q-name': 'no_such_field'}}
+    bad = map_response(response('r1', name='New'), 'form-new', bad_config)
+
+    with pytest.raises(TypeError):
+        import_response(bad, client)
+
+
+@pytest.mark.django_db
+def test_sync_form_records_an_unknown_update_field_as_a_batch_failure_not_a_crash():
+    # Through sync_form (the batch entry point), the same misconfiguration
+    # must not abort the run — rule 1: one bad response must not cost the
+    # rest of the batch.
+    client = FakeGoogleClient({'form-new': [response('r1')]}, {})
+    sync_form('form-new', CONFIG, client)
+
+    bad_config = {'kind': 'new', 'map': {'q-name': 'no_such_field'}}
+    client.responses['form-new'] = [response('r1', name='New')]
+
+    result = sync_form('form-new', bad_config, client, full=True)
+
+    assert result.failed == 1
+    assert Registration.objects.get(response_id='r1').applicant_name == 'Nguyen Van A'
 
 
 @pytest.mark.django_db

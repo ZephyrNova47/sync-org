@@ -66,6 +66,37 @@ STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# Everything the two rules in registration/sync.py rest on — unmapped question
+# IDs, a decision-after-review warning, failed Drive downloads — is logged
+# through `registration.*`. Without this, Django's default config leaves that
+# logger unhandled and its records fall through to logging.lastResort: bare
+# text on stderr, no timestamp, no level, and anything below WARNING dropped.
+# No file handler here: cron already redirects stdout/stderr to a log file,
+# and a path configured here would need to exist on every host.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'registration': {
+            'format': '{asctime} {levelname} {name}: {message}',
+            'style': '{',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'registration',
+        },
+    },
+    'loggers': {
+        'registration': {
+            'handlers': ['console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+    },
+}
+
 # Proof uploads are identity documents. MEDIA_ROOT is deliberately NOT served
 # by the web server; the only way to read a file is the staff-only view.
 MEDIA_ROOT = Path(os.environ.get('MEDIA_ROOT', BASE_DIR / 'media'))
@@ -82,6 +113,12 @@ SUPERADMIN_PASSWORD = os.environ.get('SUPERADMIN_PASSWORD', '')
 SYNC_OVERLAP = datetime.timedelta(minutes=5)
 
 GOOGLE_CREDENTIALS_FILE = os.environ.get('GOOGLE_CREDENTIALS_FILE', '')
+
+# Refuse to download a Drive proof file bigger than this: an actual
+# MemoryError would kill the sync process mid-batch, and cron would retry it
+# every five minutes forever. 25 MiB is comfortably above an ID photo or a
+# scanned PDF and well below anything that threatens the process.
+PROOF_MAX_BYTES = int(os.environ.get('PROOF_MAX_BYTES') or 25 * 1024 * 1024)
 
 # Form IDs come from the environment so staging can point at test forms; the
 # question maps are committed so a change to them is reviewable.

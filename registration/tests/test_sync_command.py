@@ -105,3 +105,49 @@ def test_malformed_since_raises_command_error(settings, patched_client):
         call_command('sync_responses', since='not-a-date')
 
     assert 'Invalid --since value' in str(exc_info.value)
+
+
+@pytest.mark.django_db
+def test_naive_since_is_treated_as_utc_not_server_local_time(settings, patched_client):
+    # TIME_ZONE is Asia/Ho_Chi_Minh (UTC+7). A naive --since must not be
+    # silently reinterpreted in that zone by GoogleClient.build_filter's
+    # .astimezone(utc) — that would shift a manual backfill by 7 hours.
+    settings.GOOGLE_FORMS = FORMS
+
+    call_command('sync_responses', since='2026-09-01T00:00:00')
+
+    assert patched_client.listed[-1][1] == datetime.datetime(
+        2026, 9, 1, tzinfo=datetime.timezone.utc)
+
+
+@pytest.mark.django_db
+def test_form_combined_with_retry_files_is_rejected(settings, patched_client):
+    settings.GOOGLE_FORMS = FORMS
+
+    with pytest.raises(CommandError) as exc_info:
+        call_command('sync_responses', form=['form-new'], retry_files=True)
+
+    assert '--retry-files' in str(exc_info.value)
+    assert patched_client.listed == []
+
+
+@pytest.mark.django_db
+def test_retry_files_failure_message_does_not_call_it_a_form(settings, monkeypatch):
+    settings.GOOGLE_FORMS = FORMS
+    Registration.objects.create(
+        form_id='form-new', response_id='r1', submitted_at=datetime.datetime.now(
+            tz=datetime.timezone.utc),
+        kind='new', raw_response={},
+        proof_files=[{'file_id': 'drive-1', 'name': 'id.jpg',
+                      'url': 'https://drive.google.com/file/d/drive-1/view',
+                      'error': 'boom'}])
+    client = FakeGoogleClient({}, {}, fail_files={'drive-1'})
+    monkeypatch.setattr('registration.management.commands.sync_responses.build_client',
+                        lambda: client)
+
+    with pytest.raises(CommandError) as exc_info:
+        call_command('sync_responses', retry_files=True)
+
+    message = str(exc_info.value)
+    assert 'forms' not in message
+    assert 'retry' in message.lower()

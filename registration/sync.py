@@ -108,7 +108,14 @@ def import_response(mapped, client):
                 kept.get(upload.file_id) or _download_one(upload, client)
                 for upload in mapped.uploads
             ]
+        valid_fields = {f.name for f in Registration._meta.get_fields()}
         for field, value in values.items():
+            if field not in valid_fields:
+                # Same misconfiguration the create path hits (a forms_map.py
+                # entry naming a field the model does not have); setattr would
+                # otherwise swallow it silently instead of failing loudly.
+                raise TypeError(
+                    'Registration() got an unexpected keyword argument %r' % field)
             setattr(existing, field, value)
         existing.save()
         return existing, 'updated'
@@ -176,6 +183,14 @@ def retry_proof_files(client):
         entries = registration.proof_files
         if all('path' in entry for entry in entries):
             continue
+
+        if not registration.is_pending:
+            # Evidence can arrive after a decision (an unshared Drive folder
+            # is the documented reason to run --retry-files). The row is
+            # still repaired — see the module docstring — but it must be on
+            # the record that a reviewed row's files just changed.
+            logger.warning('Repairing proof files for registration %s, which is '
+                           'already %s', registration.pk, registration.state)
 
         repaired = []
         for entry in entries:
