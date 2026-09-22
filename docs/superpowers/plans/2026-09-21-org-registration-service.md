@@ -2405,8 +2405,10 @@ def reviewer_client(client, db):
 def pending():
     return Registration.objects.create(
         form_id='form-new', response_id='r1', submitted_at=timezone.now(),
-        kind=Registration.Kind.NEW, raw_response={}, name='Alpha Club',
+        kind=Registration.Kind.NEW, raw_response={},
         applicant_name='Nguyen Van A', email='a@example.com',
+        vnoj_username='truc', workplace='THPT Chuyen Alpha',
+        organization_type=Registration.OrganizationType.SCHOOL,
         proof_files=[{'file_id': 'd1', 'name': 'cccd.jpg', 'path': 'proof/abc.jpg'}],
     )
 
@@ -2416,7 +2418,8 @@ def test_a_reviewer_can_open_the_list(reviewer_client, pending):
     response = reviewer_client.get('/admin/registration/registration/')
 
     assert response.status_code == 200
-    assert b'Alpha Club' in response.content
+    assert b'truc' in response.content
+    assert b'THPT Chuyen Alpha' in response.content
 
 
 @pytest.mark.django_db
@@ -2432,8 +2435,13 @@ def test_google_sourced_fields_are_read_only(reviewer_client, pending):
     response = reviewer_client.get('/admin/registration/registration/%d/change/' % pending.pk)
     content = response.content.decode()
 
+    # Everything the applicant submitted is a record, not an editable field.
     assert 'name="applicant_name"' not in content
+    assert 'name="vnoj_username"' not in content
+    assert 'name="organization_type"' not in content
+    # The reviewer's own two fields stay writable.
     assert 'name="review_note"' in content
+    assert 'name="name"' in content
 
 
 @pytest.mark.django_db
@@ -2482,15 +2490,22 @@ def test_the_list_can_be_filtered_by_state(reviewer_client, pending):
     response = reviewer_client.get('/admin/registration/registration/?state__exact=pending')
 
     assert response.status_code == 200
-    assert b'Alpha Club' in response.content
+    assert b'truc' in response.content
 
 
 @pytest.mark.django_db
 def test_the_list_can_be_searched_by_email(reviewer_client, pending):
-    assert b'Alpha Club' in reviewer_client.get(
+    assert b'truc' in reviewer_client.get(
         '/admin/registration/registration/?q=a@example.com').content
-    assert b'Alpha Club' not in reviewer_client.get(
+    assert b'truc' not in reviewer_client.get(
         '/admin/registration/registration/?q=nobody@example.com').content
+
+
+@pytest.mark.django_db
+def test_the_list_can_be_searched_by_vnoj_account(reviewer_client, pending):
+    # The judge account is how a reviewer finds an applicant they were asked about.
+    assert b'THPT Chuyen Alpha' in reviewer_client.get(
+        '/admin/registration/registration/?q=truc').content
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -2510,10 +2525,13 @@ from django.utils.translation import gettext_lazy as _
 
 from registration.models import Registration
 
+# Everything Google supplied. `name` is deliberately NOT here: since Task 14 it
+# is a reviewer-entered note recording which organization they created in the
+# judge, so it must stay editable.
 GOOGLE_FIELDS = (
-    'form_id', 'response_id', 'submitted_at', 'kind', 'name', 'slug', 'short_name',
-    'about', 'reason', 'organization_name', 'applicant_name', 'facebook', 'email',
-    'phone', 'raw_response',
+    'form_id', 'response_id', 'submitted_at', 'kind', 'about', 'reason',
+    'organization_name', 'applicant_name', 'facebook', 'email', 'vnoj_username',
+    'workplace', 'organization_type', 'codeforces', 'commitment', 'raw_response',
 )
 
 
@@ -2522,30 +2540,31 @@ class RegistrationAdmin(admin.ModelAdmin):
     """The review queue. Everything Google supplied is read-only: a reviewer
     records a decision, they do not edit what somebody submitted."""
 
-    list_display = ('submitted_at', 'kind', 'applicant_name', 'organization_label',
-                    'email', 'state', 'reviewer')
-    list_filter = ('state', 'kind', 'submitted_at')
-    search_fields = ('applicant_name', 'email', 'name', 'slug', 'organization_name', 'phone')
+    list_display = ('submitted_at', 'applicant_name', 'vnoj_username', 'workplace',
+                    'organization_type', 'state', 'reviewer')
+    list_filter = ('state', 'organization_type', 'kind', 'submitted_at')
+    search_fields = ('applicant_name', 'email', 'vnoj_username', 'workplace',
+                     'organization_name', 'name')
     date_hierarchy = 'submitted_at'
     ordering = ('-submitted_at',)
     list_select_related = ('reviewer',)
 
-    readonly_fields = GOOGLE_FIELDS + ('organization_label', 'proof_links',
-                                       'state', 'reviewer', 'reviewed_at')
+    readonly_fields = GOOGLE_FIELDS + ('proof_links', 'state', 'reviewer', 'reviewed_at')
     fieldsets = (
-        (_('Applicant'), {'fields': ('applicant_name', 'email', 'phone', 'facebook')}),
-        (_('Organization'), {'fields': ('kind', 'organization_label', 'name', 'slug',
-                                        'short_name', 'about', 'reason')}),
+        (_('Applicant'), {'fields': ('applicant_name', 'email', 'facebook',
+                                     'vnoj_username', 'codeforces')}),
+        (_('Application'), {'fields': ('kind', 'organization_type', 'workplace',
+                                       'organization_name', 'about', 'reason',
+                                       'commitment')}),
         (_('Proof'), {'fields': ('proof_links',)}),
-        (_('Review'), {'fields': ('state', 'reviewer', 'reviewed_at', 'review_note')}),
+        # `name` and `review_note` are the only writable fields: the decision, and
+        # a record of which organization was created in the judge for it.
+        (_('Review'), {'fields': ('state', 'reviewer', 'reviewed_at', 'name',
+                                  'review_note')}),
         (_('Provenance'), {'classes': ('collapse',),
                            'fields': ('form_id', 'response_id', 'submitted_at',
                                       'raw_response')}),
     )
-
-    @admin.display(description=_('organization'))
-    def organization_label(self, obj):
-        return obj.organization_label
 
     @admin.display(description=_('proof files'))
     def proof_links(self, obj):
