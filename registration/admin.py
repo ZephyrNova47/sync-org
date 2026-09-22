@@ -9,7 +9,7 @@ from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 
-from registration.models import REVIEWERS_GROUP, Registration, Reviewer
+from registration.models import REVIEWERS_GROUP, Registration, Reviewer, SyncCursor
 
 # Reviewers are created through ReviewerAdmin, which constrains what they get.
 # The raw Group admin would let someone hand out permissions by hand.
@@ -178,3 +178,36 @@ class RegistrationAdmin(admin.ModelAdmin):
                 'form': form,
                 'action_checkbox_name': helpers.ACTION_CHECKBOX_NAME,
             })
+
+
+admin.site.site_header = _('Organization registrations')
+admin.site.site_title = _('Organization registrations')
+admin.site.index_title = _('Review queue')
+
+
+@admin.register(SyncCursor)
+class SyncCursorAdmin(admin.ModelAdmin):
+    """Visible so an operator can see whether the sync is healthy. Read-only:
+    editing a watermark by hand is a way to lose responses, not a feature."""
+
+    list_display = ('form_id', 'last_synced_at', 'last_run_at', 'has_error')
+    readonly_fields = ('form_id', 'last_synced_at', 'last_run_at', 'last_error')
+
+    @admin.display(boolean=True, description=_('errored'))
+    def has_error(self, obj):
+        return bool(obj.last_error)
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
