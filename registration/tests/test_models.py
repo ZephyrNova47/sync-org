@@ -84,3 +84,25 @@ def test_sync_cursor_is_keyed_by_form_id():
     cursor = SyncCursor.objects.create(form_id='form-new')
     assert cursor.pk == 'form-new'
     assert cursor.last_synced_at is None
+
+
+@pytest.mark.django_db
+def test_registration_carries_the_fields_the_real_form_collects():
+    registration = make_registration(
+        vnoj_username='truc', workplace='THPT Chuyen',
+        organization_type=Registration.OrganizationType.SCHOOL,
+        codeforces='tourist', commitment='Co',
+    )
+
+    registration.refresh_from_db()
+    assert registration.vnoj_username == 'truc'
+    assert registration.workplace == 'THPT Chuyen'
+    assert registration.organization_type == 'school'
+    assert registration.codeforces == 'tourist'
+    assert registration.commitment == 'Co'
+
+
+@pytest.mark.django_db
+def test_fields_the_form_never_collects_are_gone():
+    names = {f.name for f in Registration._meta.get_fields()}
+    assert {'slug', 'short_name', 'phone'}.isdisjoint(names)

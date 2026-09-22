@@ -20,6 +20,10 @@ class Registration(models.Model):
         NEW = 'new', _('Register a new organization')
         KYC = 'kyc', _('Verify an existing organization')
 
+    class OrganizationType(models.TextChoices):
+        PERSONAL = 'personal', _('Personal organization')
+        SCHOOL = 'school', _('School organization')
+
     class State(models.TextChoices):
         PENDING = 'pending', _('Pending')
         APPROVED = 'approved', _('Approved')
@@ -36,16 +40,23 @@ class Registration(models.Model):
                              default=State.PENDING, db_index=True)
 
     # Mapped from the response. Blank is always allowed, by design.
-    name = models.CharField(_('organization title'), max_length=128, blank=True)
-    slug = models.CharField(_('organization slug'), max_length=128, blank=True)
-    short_name = models.CharField(_('short name'), max_length=20, blank=True)
+    # Not from the form: the reviewer records here which organization they
+    # created in the judge, so the manual follow-up leaves a trace.
+    name = models.CharField(_('organization created'), max_length=128, blank=True)
     about = models.TextField(_('organization description'), blank=True)
     reason = models.TextField(_('reason'), blank=True)
     organization_name = models.CharField(_('existing organization'), max_length=128, blank=True)
     applicant_name = models.CharField(_('full name'), max_length=128, blank=True)
+    vnoj_username = models.CharField(_('VNOJ account'), max_length=150, blank=True,
+                                     help_text=_('The judge account to make an '
+                                                 'organization admin on approval.'))
+    workplace = models.CharField(_('school or workplace'), max_length=256, blank=True)
+    organization_type = models.CharField(_('organization type'), max_length=8, blank=True,
+                                         choices=OrganizationType.choices)
+    codeforces = models.CharField(_('Codeforces handle'), max_length=64, blank=True)
+    commitment = models.TextField(_('commitment'), blank=True)
     facebook = models.CharField(_('Facebook'), max_length=256, blank=True)
     email = models.EmailField(_('email address'), blank=True)
-    phone = models.CharField(_('phone number'), max_length=32, blank=True)
     proof_files = models.JSONField(_('proof'), default=list, blank=True)
 
     # Review.

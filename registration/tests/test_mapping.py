@@ -138,6 +138,19 @@ def test_handles_null_text_answers():
     assert mapped.fields['email'] == ''
 
 
+def test_the_organization_type_radio_maps_to_a_stored_choice():
+    config = {'kind': 'new', 'map': {'41b3d04d': 'organization_type'}}
+    response = {
+        'responseId': 'r1', 'createTime': '2026-09-20T03:00:00Z',
+        'answers': {'41b3d04d': {'questionId': '41b3d04d', 'textAnswers': {
+            'answers': [{'value': 'Tổ chức trường học'}]}}},
+    }
+
+    mapped = map_response(response, 'form-new', config)
+
+    assert mapped.fields['organization_type'] == 'school'
+
+
 def test_handles_null_file_upload_answers():
     """Explicitly null fileUploadAnswers does not crash. Other answers map normally."""
     response = dict(RESPONSE, answers={

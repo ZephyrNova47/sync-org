@@ -14,6 +14,16 @@ import datetime
 # MappedResponse.uploads rather than from MappedResponse.fields.
 PROOF_FIELD = 'proof_files'
 
+# The radio sends its visible Vietnamese label; the model stores a choice value.
+# An unrecognised label is stored verbatim rather than dropped, so a renamed
+# option shows up in the queue instead of vanishing.
+CHOICE_VALUES = {
+    'organization_type': {
+        'Tổ chức cá nhân': 'personal',
+        'Tổ chức trường học': 'school',
+    },
+}
+
 
 @dataclasses.dataclass(frozen=True)
 class ProofUpload:
@@ -65,7 +75,8 @@ def map_response(response, form_id, config):
         elif field != PROOF_FIELD:
             values = [a.get('value', '') for a in
                       (answer.get('textAnswers') or {}).get('answers', [])]
-            fields[field] = ', '.join(v for v in values if v)
+            value = ', '.join(v for v in values if v)
+            fields[field] = CHOICE_VALUES.get(field, {}).get(value, value)
 
     submitted = response.get('lastSubmittedTime') or response['createTime']
 
