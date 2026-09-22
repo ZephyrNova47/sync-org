@@ -1,0 +1,9 @@
+*.log
+*.pyc
+.env
+.superpowers/
+.venv/
+__pycache__/
+db.sqlite3
+media/
+staticfiles/
