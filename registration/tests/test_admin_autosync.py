@@ -2,7 +2,7 @@ import datetime
 
 import pytest
 from django.contrib import messages
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group, Permission, User
 from django.contrib.messages import get_messages
 from django.utils import timezone
 
@@ -129,3 +129,37 @@ def test_sync_now_needs_change_permission(client, db, patched_client, settings):
 
     assert client.get(SYNC_NOW).status_code in (302, 403)
     assert patched_client.listed == []
+
+
+@pytest.mark.django_db
+def test_sync_now_refuses_a_staff_user_without_change_permission(
+        client, db, patched_client, settings):
+    settings.GOOGLE_FORMS = FORMS
+    viewer = User.objects.create_user('viewer', password='pw', is_staff=True)
+    viewer.user_permissions.add(
+        Permission.objects.get(codename='view_registration'))
+    client.force_login(viewer)
+
+    response = client.get(SYNC_NOW)
+
+    assert response.status_code in (302, 403)
+    assert patched_client.listed == [], 'a view-only user must not trigger a sync'
+
+
+@pytest.mark.django_db
+def test_sync_now_reports_a_google_failure(settings, reviewer_client, monkeypatch):
+    settings.GOOGLE_FORMS = FORMS
+    settings.ADMIN_AUTOSYNC_SECONDS = 60
+
+    def explode():
+        raise RuntimeError('credentials are wrong')
+
+    monkeypatch.setattr('registration.admin.build_client', explode)
+
+    response_ = reviewer_client.get(SYNC_NOW, follow=True)
+
+    # The button must still land somewhere useful, not a broken redirect.
+    assert response_.status_code == 200
+    warnings = [m for m in get_messages(response_.wsgi_request)
+                if m.level == messages.WARNING]
+    assert warnings, 'the failure should be reported, not swallowed'
