@@ -1,6 +1,9 @@
-from django.contrib import admin
+from django import forms
+from django.contrib import admin, messages
+from django.contrib.admin import helpers
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import Group
+from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
@@ -65,11 +68,22 @@ GOOGLE_FIELDS = (
 )
 
 
+class RejectForm(forms.Form):
+    """A rejection without a reason is useless to whoever has to act on it."""
+
+    review_note = forms.CharField(
+        label=_('Reason for rejection'), widget=forms.Textarea(attrs={'rows': 4}),
+        required=True,
+        help_text=_('Recorded on the registration. Say what was wrong with it.'),
+    )
+
+
 @admin.register(Registration)
 class RegistrationAdmin(admin.ModelAdmin):
     """The review queue. Everything Google supplied is read-only: a reviewer
     records a decision, they do not edit what somebody submitted."""
 
+    actions = ('approve_registrations', 'reject_registrations')
     list_display = ('submitted_at', 'applicant_name', 'vnoj_username', 'workplace',
                     'organization_type', 'state', 'reviewer')
     list_filter = ('state', 'organization_type', 'kind', 'submitted_at')
@@ -122,3 +136,45 @@ class RegistrationAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return request.user.is_superuser
+
+    @admin.action(description=_('Approve the selected registrations'))
+    def approve_registrations(self, request, queryset):
+        approved = sum(1 for r in queryset if r.approve(request.user))
+        skipped = queryset.count() - approved
+
+        self.message_user(request, _('Approved %d registration(s).') % approved,
+                          messages.SUCCESS)
+        if skipped:
+            self.message_user(
+                request,
+                _('Left %d alone because they had already been reviewed.') % skipped,
+                messages.WARNING)
+
+    @admin.action(description=_('Reject the selected registrations'))
+    def reject_registrations(self, request, queryset):
+        if request.POST.get('confirmed'):
+            form = RejectForm(request.POST)
+            if form.is_valid():
+                note = form.cleaned_data['review_note']
+                rejected = sum(1 for r in queryset if r.reject(request.user, note))
+                skipped = queryset.count() - rejected
+
+                self.message_user(request, _('Rejected %d registration(s).') % rejected,
+                                  messages.SUCCESS)
+                if skipped:
+                    self.message_user(
+                        request,
+                        _('Left %d alone because they had already been reviewed.') % skipped,
+                        messages.WARNING)
+                return None
+        else:
+            form = RejectForm()
+
+        return TemplateResponse(
+            request, 'admin/registration/registration/reject_confirmation.html', {
+                **self.admin_site.each_context(request),
+                'title': _('Reject registrations'),
+                'queryset': queryset,
+                'form': form,
+                'action_checkbox_name': helpers.ACTION_CHECKBOX_NAME,
+            })
