@@ -3175,3 +3175,230 @@ one thing that can stop this work. Tasks 1 through 5 and 9 through 13 need no
 credential at all, and Tasks 6 through 8 are tested entirely against
 `FakeGoogleClient`. Only the final manual verification needs real access, so a
 credential that is still being arranged should not stall the build.
+
+---
+
+### Task 14: Reshape Registration to the real Google Form
+
+**Runs before Task 10.** Task 10's admin displays these columns, so the model
+must match the form first. Added 2026-09-22, after reading the live form.
+
+**Why:** the model was designed from the judge's old form. The real Google Form
+("Register", `1rSsiuIIDN0bBH6gfYXFU85XJ6ZDokg3ORecA39Evjos`) collects a different
+set of facts. Mapping as-is would leave the queue's organization column blank on
+every row and would drop the single most important field — the applicant's VNOJ
+account, which is how a reviewer knows whose account to promote after approving.
+
+**Files:**
+- Modify: `registration/models.py`
+- Create: `registration/migrations/0004_reshape_registration.py` (generated)
+- Modify: `registration/forms_map.py`
+- Test: `registration/tests/test_models.py`, `registration/tests/test_mapping.py`
+
+**Interfaces:**
+- Consumes: `Registration` (Task 2), `map_response` (Task 5).
+- Produces: `Registration` gains `vnoj_username`, `workplace`, `organization_type`,
+  `codeforces`, `commitment`; loses `slug`, `short_name`, `phone`.
+  `Registration.OrganizationType` with `PERSONAL = 'personal'` and `SCHOOL = 'school'`.
+  `NEW_ORG_MAP` fully populated.
+
+**The live form, read from the API on 2026-09-22:**
+
+| Question ID | Req | Type | Title | Maps to |
+|---|---|---|---|---|
+| `6e1bb7d5` | yes | text | Email | `email` |
+| `22b2ddec` | yes | text | Tên của bạn | `applicant_name` |
+| `741b8004` | yes | text | Tài khoản VNOJ | `vnoj_username` |
+| `2123bb4f` | yes | text | Nơi đang học / đang công tác | `workplace` |
+| `41b3d04d` | yes | radio | Loại tổ chức bạn muốn đăng ký | `organization_type` |
+| `065d57d2` | yes | file | Minh chứng xác thực giáo viên | `proof_files` |
+| `217c9dd9` | no | text | Đôi nét về việc dạy của bạn | `about` |
+| `72243612` | no | text | Account Codeforces | `codeforces` |
+| `3b11ffaf` | yes | text | Tài khoản Facebook | `facebook` |
+| `537aeb9e` | no | text | Ghi chú khác | `reason` |
+| `074893dc` | yes | text | Cam kết không lạm dụng | `commitment` |
+| `3d711956` | yes | checkbox | Nhắn tin page VNOI xác nhận | *(unmapped — a confirmation tick carrying no information; stays in `raw_response`)* |
+
+The radio's two options are the literal strings `Tổ chức cá nhân` and
+`Tổ chức trường học`. The file question is `maxFiles=1`, `maxFileSize=10485760`,
+`types=['ANY']` — applicants may upload any file type, which is why the proof
+view's content-type allowlist exists.
+
+**Fields removed:** `slug`, `short_name`, `phone`. The form never collects them.
+A slug and short name are chosen when the organization is actually created in the
+judge, by the person creating it.
+
+**`name` is kept but changes meaning.** It is no longer form-sourced. It becomes a
+reviewer-editable note recording the organization name created in the judge, so
+the manual follow-up step leaves a trace. It must therefore be writable in the
+admin alongside `review_note`, not read-only with the Google fields.
+
+- [ ] **Step 1: Write the failing model test**
+
+Add to `registration/tests/test_models.py`:
+
+```python
+@pytest.mark.django_db
+def test_registration_carries_the_fields_the_real_form_collects():
+    registration = make_registration(
+        vnoj_username='truc', workplace='THPT Chuyen',
+        organization_type=Registration.OrganizationType.SCHOOL,
+        codeforces='tourist', commitment='Co',
+    )
+
+    registration.refresh_from_db()
+    assert registration.vnoj_username == 'truc'
+    assert registration.workplace == 'THPT Chuyen'
+    assert registration.organization_type == 'school'
+    assert registration.codeforces == 'tourist'
+    assert registration.commitment == 'Co'
+
+
+@pytest.mark.django_db
+def test_fields_the_form_never_collects_are_gone():
+    names = {f.name for f in Registration._meta.get_fields()}
+    assert {'slug', 'short_name', 'phone'}.isdisjoint(names)
+```
+
+- [ ] **Step 2: Run it and watch it fail**
+
+Run: `.venv/bin/pytest registration/tests/test_models.py -v`
+Expected: FAIL — `TypeError` on the unexpected keyword arguments.
+
+- [ ] **Step 3: Change the model**
+
+In `registration/models.py`, inside `Registration`, add alongside `Kind`:
+
+```python
+    class OrganizationType(models.TextChoices):
+        PERSONAL = 'personal', _('Personal organization')
+        SCHOOL = 'school', _('School organization')
+```
+
+Delete the `slug`, `short_name` and `phone` fields. Add, beside the other
+form-sourced fields and equally `blank=True`:
+
+```python
+    vnoj_username = models.CharField(_('VNOJ account'), max_length=150, blank=True,
+                                     help_text=_('The judge account to make an '
+                                                 'organization admin on approval.'))
+    workplace = models.CharField(_('school or workplace'), max_length=256, blank=True)
+    organization_type = models.CharField(_('organization type'), max_length=8, blank=True,
+                                         choices=OrganizationType.choices)
+    codeforces = models.CharField(_('Codeforces handle'), max_length=64, blank=True)
+    commitment = models.TextField(_('commitment'), blank=True)
+```
+
+Change `name`'s definition and comment so it reads as reviewer-entered, not
+form-sourced:
+
+```python
+    # Not from the form: the reviewer records here which organization they
+    # created in the judge, so the manual follow-up leaves a trace.
+    name = models.CharField(_('organization created'), max_length=128, blank=True)
+```
+
+`organization_label` still returns `name` for a `NEW` row; leave it.
+
+- [ ] **Step 4: Generate the migration**
+
+Run: `.venv/bin/python manage.py makemigrations registration -n reshape_registration`
+Expected: `0004_reshape_registration.py`, removing three fields and adding five.
+
+- [ ] **Step 5: Run the model tests**
+
+Run: `.venv/bin/pytest registration/tests/test_models.py -v`
+Expected: all pass.
+
+- [ ] **Step 6: Fill in the question map**
+
+Replace the commented placeholder in `registration/forms_map.py`:
+
+```python
+# Form "Register" — 1rSsiuIIDN0bBH6gfYXFU85XJ6ZDokg3ORecA39Evjos
+# Read from the Forms API on 2026-09-22. Editing a question in the form can
+# change its ID; an unmapped ID is warned about on every sync and its answer is
+# kept in Registration.raw_response, so drift is repairable by backfill.
+NEW_ORG_MAP = {
+    '6e1bb7d5': 'email',
+    '22b2ddec': 'applicant_name',
+    '741b8004': 'vnoj_username',
+    '2123bb4f': 'workplace',
+    '41b3d04d': 'organization_type',
+    '065d57d2': 'proof_files',
+    '217c9dd9': 'about',
+    '72243612': 'codeforces',
+    '3b11ffaf': 'facebook',
+    '537aeb9e': 'reason',
+    '074893dc': 'commitment',
+    # '3d711956' is the "message the VNOI page" confirmation tick. It carries no
+    # information, so it is deliberately unmapped and lives in raw_response.
+}
+```
+
+Leave `KYC_MAP` empty and commented: that form does not exist yet.
+
+- [ ] **Step 7: Test the radio answer maps to a stored choice**
+
+The radio sends the Vietnamese label, not the choice value. Add to
+`registration/tests/test_mapping.py`:
+
+```python
+def test_the_organization_type_radio_maps_to_a_stored_choice():
+    config = {'kind': 'new', 'map': {'41b3d04d': 'organization_type'}}
+    response = {
+        'responseId': 'r1', 'createTime': '2026-09-20T03:00:00Z',
+        'answers': {'41b3d04d': {'questionId': '41b3d04d', 'textAnswers': {
+            'answers': [{'value': 'Tổ chức trường học'}]}}},
+    }
+
+    mapped = map_response(response, 'form-new', config)
+
+    assert mapped.fields['organization_type'] == 'school'
+```
+
+- [ ] **Step 8: Translate the radio label in the mapper**
+
+`map_response` currently stores the raw string, which would not match the
+`OrganizationType` choices. In `registration/mapping.py`, add a translation table
+and apply it after joining the text answers:
+
+```python
+# The radio sends its visible Vietnamese label; the model stores a choice value.
+# An unrecognised label is stored verbatim rather than dropped, so a renamed
+# option shows up in the queue instead of vanishing.
+CHOICE_VALUES = {
+    'organization_type': {
+        'Tổ chức cá nhân': 'personal',
+        'Tổ chức trường học': 'school',
+    },
+}
+```
+
+and, where `fields[field]` is assigned:
+
+```python
+value = ', '.join(v for v in values if v)
+fields[field] = CHOICE_VALUES.get(field, {}).get(value, value)
+```
+
+- [ ] **Step 9: Run everything**
+
+Run: `.venv/bin/pytest`
+Expected: all pass.
+Run: `.venv/bin/python manage.py makemigrations --check --dry-run`
+Expected: no changes outstanding.
+
+- [ ] **Step 10: Commit**
+
+```bash
+git add registration/models.py registration/migrations registration/forms_map.py \
+        registration/tests/test_models.py registration/tests/test_mapping.py
+git commit -m "feat: reshape Registration to the fields the real form collects"
+```
+
+**Knock-on for Task 10:** its `list_display`, `search_fields` and `fieldsets`
+reference `slug` and `short_name`, which no longer exist. When Task 10 runs, use
+`vnoj_username`, `workplace` and `organization_type` in the list instead, search
+on `applicant_name`, `email`, `vnoj_username` and `workplace`, and keep `name`
+out of the read-only set so a reviewer can fill it in.
