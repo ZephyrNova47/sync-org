@@ -8,22 +8,34 @@ GOOGLE_FORM_NEW_ID=
 GOOGLE_FORM_KYC_ID=
 ```
 
-Budget about 20 minutes. You need edit access to both Google Forms, and
+Budget about 20 minutes. You need edit access to the Google Form, and
 permission to create a project in Google Cloud.
+
+> **Only one form exists today.** The "Register a new organization" form is
+> live; the "Verify an existing organization" (KYC) form has not been built
+> yet. You only need `GOOGLE_FORM_NEW_ID` — leave `GOOGLE_FORM_KYC_ID` empty
+> in `.env` on purpose. `orgreg/settings.py` only adds a form to
+> `GOOGLE_FORMS` when its ID is present, so an empty `GOOGLE_FORM_KYC_ID` is
+> the normal, working state, not something left unfinished. Everywhere below
+> that talks about "both forms" or the KYC form is instructions for **future
+> work**, kept here so whoever builds that form later does not have to
+> rediscover this process — skip those parts for now.
 
 ---
 
-## Part 1 — The two form IDs
+## Part 1 — The form ID
 
-Open each form in the **editor** and read the ID out of the address bar:
+Open the form in the **editor** and read the ID out of the address bar:
 
 ```
 https://docs.google.com/forms/d/1a2B3cD4eF5gH6iJ7kL8mN9oP0qR1sT2uV3wX4yZ/edit
                                └──────────────── this is the form ID ────┘
 ```
 
-- `GOOGLE_FORM_NEW_ID` — the form for registering a **new organization**
-- `GOOGLE_FORM_KYC_ID` — the form for **verifying an existing** organization
+- `GOOGLE_FORM_NEW_ID` — the form for registering a **new organization**.
+  This is the one you need today.
+- `GOOGLE_FORM_KYC_ID` — **(future)** the form for **verifying an existing**
+  organization, once it exists. Leave this blank until then.
 
 ### The mistake almost everyone makes
 
@@ -126,13 +138,14 @@ identity document. Never commit it, never paste it into a ticket or a chat. If i
 leaks, delete the key in the console — that revokes it immediately — and make a
 new one.
 
-### Step 5 — Share both forms with the robot address
+### Step 5 — Share the form with the robot address
 
 This is the step that actually grants access, and the one people forget.
 
-In each form's editor: **⋮ (top right) → Add collaborators**, paste the robot
-address, and give it **Editor**. Do this for the new-organization form *and* the
-KYC form.
+In the form's editor: **⋮ (top right) → Add collaborators**, paste the robot
+address, and give it **Editor**. Do this for the new-organization form. **(Future:**
+when the KYC form exists, repeat this step for it too, and set
+`GOOGLE_FORM_KYC_ID`.**)**
 
 Editor is not optional. The Forms API has no read-only collaborator level, so
 `forms.responses.list` returns `403` for anything less. The service only ever
@@ -150,7 +163,8 @@ A file-upload question does not put the file in the response. Google stores it i
 ```
 
 Find that folder in the owner's Drive, then **Share → paste the robot address →
-Viewer**. Do it for both forms if both collect uploads.
+Viewer**. **(Future:** do this for the KYC form's folder too, once it exists and
+collects uploads.**)**
 
 Miss this step and the sync still works — it is built for exactly this case. Rows
 import normally, but each proof file is stored as a Drive link with an error
@@ -181,8 +195,11 @@ for form_id in settings.GOOGLE_FORMS:
 "
 ```
 
-Two lines, each with a count (`0` is fine — it means access works and nobody has
-applied yet). Then do a real run:
+Today, with only `GOOGLE_FORM_NEW_ID` set, this prints **one line** with a
+count (`0` is fine — it means access works and nobody has applied yet). Once
+`GOOGLE_FORM_KYC_ID` is also set (future work), the same loop naturally prints
+a second line — no code change needed, since it iterates `settings.GOOGLE_FORMS`.
+Then do a real run:
 
 ```bash
 .venv/bin/python manage.py sync_responses --full

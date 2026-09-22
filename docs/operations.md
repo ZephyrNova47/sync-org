@@ -3,10 +3,12 @@
 ## Google credentials
 
 **Getting them from scratch: see `docs/google-setup.md`** — that guide walks
-through creating the service account, sharing both forms and the Drive upload
-folder with it, and reading the two form IDs out of the editor URLs. Read it
-first; this section covers what happens after you have `GOOGLE_CREDENTIALS_FILE`,
-`GOOGLE_FORM_NEW_ID` and `GOOGLE_FORM_KYC_ID`.
+through creating the service account, sharing the registration form and its
+Drive upload folder with it, and reading the form ID out of the editor URL
+(it also covers the second, KYC form, clearly marked as future work — that
+form does not exist yet). Read it first; this section covers what happens
+after you have `GOOGLE_CREDENTIALS_FILE` and `GOOGLE_FORM_NEW_ID`
+(`GOOGLE_FORM_KYC_ID` stays empty until the KYC form exists).
 
 ## The question maps
 
@@ -20,8 +22,8 @@ not need to fill it in again — you need to *re-check* it whenever somebody
 edits a question in that form, because adding, removing or replacing a
 question can silently change its ID.
 
-**`KYC_MAP` is still empty**, commented out in the file. The "Verify an
-existing organization" form does not exist yet. Until it is built and its
+**`KYC_MAP` is still empty** — an empty dict in the file, not commented out.
+The "Verify an existing organization" form does not exist yet. Until it is built and its
 questions mapped, every response the sync reads is treated as `kind=new`
 (`GOOGLE_FORM_KYC_ID` is simply left unset — see `orgreg/settings.py`, which
 only adds a form to `GOOGLE_FORMS` when its ID is present).
@@ -109,6 +111,21 @@ restores the staff and superuser flags if something removed them.
 `MEDIA_ROOT` holds identity documents. It must sit outside any directory the web
 server serves, and it should be backed up and access-audited like the sensitive
 data it is.
+
+### Proof files are never deleted automatically
+
+No code path removes a file from `MEDIA_ROOT`. They accumulate in at least
+three ways:
+
+- A `create` that fails after the file's bytes were already written to disk.
+- A pending respondent replacing an uploaded document — the superseded file
+  is left in place, not removed.
+- A superuser deleting a `Registration` row from the admin — the row goes,
+  the files it referenced under `MEDIA_ROOT` do not.
+
+This is a policy decision for whoever owns the data, not something this
+service does on its own. If a retention policy for identity documents is
+needed, a separate cleanup process has to be built for it.
 
 ## `manage.py check --deploy`
 
