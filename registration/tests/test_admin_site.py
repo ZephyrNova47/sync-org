@@ -6,7 +6,12 @@ from registration.models import REVIEWERS_GROUP, SyncCursor
 
 @pytest.mark.django_db
 def test_the_admin_index_is_branded(admin_client):
-    assert b'Organization registrations' in admin_client.get('/admin/').content
+    content = admin_client.get('/admin/').content
+
+    # index_title, which nothing else on the page produces.
+    assert b'Review queue' in content
+    # And the Django default is gone, proving site_header/site_title took effect.
+    assert b'Django site admin' not in content
 
 
 @pytest.mark.django_db
