@@ -18,7 +18,7 @@ git-ignored scratch and would not survive `git clean -fdx`.
 | Tasks | State |
 |---|---|
 | 1–8 | Complete, committed, independently reviewed clean |
-| 9 | Code complete and committed (`1296689`). **Its fix round has no independent re-review** — see the gap below |
+| 9 | Complete, committed (`1296689`), **re-review now done and clean** — the gap recorded at the pause is closed |
 | 14 | Complete, committed (`7b8371b`), reviewed clean. Runs before Task 10 |
 | 10–13 | Not started: review queue, approve/reject, sync-cursor admin, docs |
 
@@ -37,10 +37,8 @@ Setup instructions: `docs/google-setup.md`.
 
 ## To resume
 
-1. Re-review the Task 9 fix: `review-02271d6..1296689.diff` against
-   `task-9-brief.md`. The controller's own adversarial read is in the ledger
-   and found no remaining hole, but it is not an independent seat.
-2. Then Tasks 10–13 normally: brief → implementer → task review → fix loop.
+1. ~~Re-review the Task 9 fix~~ — done 2026-09-22, clean.
+2. Tasks 10–13 normally: brief → implementer → task review → fix loop.
 3. Then the final whole-branch review on the most capable model, pointed at
    the deferred-minor list in the ledger.
 
