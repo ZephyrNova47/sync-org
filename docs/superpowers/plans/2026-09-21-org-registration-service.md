@@ -2994,7 +2994,7 @@ Operations: `docs/operations.md`
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env          # then fill it in
-export $(grep -v '^#' .env | xargs)
+set -a && . ./.env && set +a
 .venv/bin/python manage.py migrate
 .venv/bin/python manage.py create_admin
 .venv/bin/python manage.py runserver

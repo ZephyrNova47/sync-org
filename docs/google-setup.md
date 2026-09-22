@@ -62,6 +62,21 @@ In **APIs & Services → Library**, find and enable both:
 Both are required. Skipping Drive is a common cause of "rows appear but proof
 files are missing".
 
+**Check which project you are in.** If you reuse a project Google created for you
+— anything named `gen-lang-client-…`, auto-created by AI Studio — neither API is
+enabled in it, even though you have used that project for other things. Enabling
+them in some *other* project of yours does nothing. The error you get names the
+offending project number:
+
+```
+Google Forms API has not been used in project 97569645304 before or it is
+disabled. Enable it by visiting https://console.developers.google.com/apis/api/
+forms.googleapis.com/overview?project=97569645304 then retry.
+```
+
+Follow that exact link, and the matching one for `drive.googleapis.com`. Allow a
+minute or two for the change to propagate before retrying.
+
 ### Step 3 — Create the service account
 
 **IAM & Admin → Service Accounts → Create service account**.
@@ -86,11 +101,24 @@ On the service account: **Keys → Add key → Create new key → JSON**.
 The browser downloads a `.json` file. That file *is* `GOOGLE_CREDENTIALS_FILE`.
 Put it on the server and lock it down:
 
+On a deployment host, where the app runs as its own service user:
+
 ```bash
 sudo mkdir -p /etc/orgreg
-sudo mv ~/Downloads/orgreg-sync-*.json /etc/orgreg/google-credentials.json
-sudo chown root:orgreg /etc/orgreg/google-credentials.json
+sudo mv ~/Downloads/<downloaded>.json /etc/orgreg/google-credentials.json
+sudo chown root:orgreg /etc/orgreg/google-credentials.json   # the service's group
 sudo chmod 640 /etc/orgreg/google-credentials.json
+```
+
+That `orgreg` group is the Unix group your service runs as; it only exists if you
+created it. On a laptop you have no such group — `chown` will say
+`illegal group name` — and you do not need one. Just own it yourself and make it
+private:
+
+```bash
+sudo mkdir -p /etc/orgreg
+sudo mv ~/Downloads/<downloaded>.json /etc/orgreg/google-credentials.json
+chmod 600 /etc/orgreg/google-credentials.json
 ```
 
 **This file is a password.** Anyone holding it can read every response and every
@@ -142,7 +170,7 @@ and the files are fetched without re-importing anything.
 Fill in your `.env`, then:
 
 ```bash
-export $(grep -v '^#' .env | xargs)
+set -a && . ./.env && set +a
 .venv/bin/python manage.py shell -c "
 from django.conf import settings
 from registration.google import build_client
